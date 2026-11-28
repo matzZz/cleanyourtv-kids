@@ -7,6 +7,15 @@
 ## What this fork adds
 
 ### Kids mode
+
+<table>
+  <tr><td><img src="docs/kids/kids-meadow-day.jpg" alt="Kids' Home, meadow by day" width="400"><br><sub>Meadow by day</sub></td><td><img src="docs/kids/kids-meadow-night.jpg" alt="Kids' Home, meadow at night" width="400"><br><sub>Meadow at night</sub></td></tr>
+  <tr><td><img src="docs/kids/kids-aquarium-day.jpg" alt="Kids' Home, aquarium by day" width="400"><br><sub>Aquarium by day</sub></td><td><img src="docs/kids/kids-aquarium-night.jpg" alt="Kids' Home, aquarium at night" width="400"><br><sub>Aquarium at night</sub></td></tr>
+  <tr><td><img src="docs/kids/kids-helicopter.jpg" alt="A helicopter carries a tile off" width="400"><br><sub>A helicopter carries a tile off …</sub></td><td><img src="docs/kids/kids-hideout.jpg" alt="A mole hides behind the tile" width="400"><br><sub>… and a mole hid behind it</sub></td></tr>
+</table>
+<sub>Screenshots from the TV; the names are placeholders.</sub>
+
+
 Set `kids_apps` (and `kids_pin`) in `launcher/app/src/main/res/values/config.xml`. `tvhome://kids` (from Home
 Assistant, for example) switches it on, `tvhome://normal` or the PIN on the parents' button switches it off.
 
@@ -27,6 +36,11 @@ Assistant, for example) switches it on, `tvhome://normal` or the PIN on the pare
   during the parents' hours.
 
 ### Screen time
+
+<table>
+  <tr><td><img src="docs/kids/kids-time-up.jpg" alt="Screen time is up" width="400"><br><sub>Screen time is up: the TV goes off shortly</sub></td></tr>
+</table>
+
 `kids_time_*` sets minutes per day (weekdays and weekends), a break after a session, a time window and a warning
 before the end. Parents change these values behind the PIN or with links such as `tvhome://time?add=15`. Other
 links pause in a minute, set the idle standby and the parents' hours, and reset the sorry stars.
@@ -35,6 +49,11 @@ Gifted minutes arrive as stars that fly into the counter. `kids_time_webhook` se
 webhook about once a minute, for a dashboard.
 
 ### Parents' Home
+
+<table>
+  <tr><td><img src="docs/kids/parents-light.jpg" alt="Parents' Home, light" width="400"><br><sub>Parents' Home, light appearance</sub></td><td><img src="docs/kids/parents-dark.jpg" alt="Parents' Home, dark" width="400"><br><sub>Dark appearance, the glow without bands</sub></td></tr>
+</table>
+
 - **`clock_pill`:** the time as a small pill, with a menu to disconnect the VPN and to connect headphones. With
   `headphones_manual`, Bluetooth headphones only connect when asked to.
 - **A second remote** (a Bluetooth one, such as the Fire TV Remote). `device_keys` gives its keys other actions,

@@ -7,6 +7,15 @@
 ## Was dieser Fork ergänzt
 
 ### Kindermodus
+
+<table>
+  <tr><td><img src="docs/kids/kids-meadow-day.jpg" alt="Kinder-Home, Wiese am Tag" width="400"><br><sub>Wiese am Tag</sub></td><td><img src="docs/kids/kids-meadow-night.jpg" alt="Kinder-Home, Wiese bei Nacht" width="400"><br><sub>Wiese bei Nacht</sub></td></tr>
+  <tr><td><img src="docs/kids/kids-aquarium-day.jpg" alt="Kinder-Home, Aquarium am Tag" width="400"><br><sub>Aquarium am Tag</sub></td><td><img src="docs/kids/kids-aquarium-night.jpg" alt="Kinder-Home, Aquarium bei Nacht" width="400"><br><sub>Aquarium bei Nacht</sub></td></tr>
+  <tr><td><img src="docs/kids/kids-helicopter.jpg" alt="Ein Hubschrauber holt eine Kachel" width="400"><br><sub>Ein Hubschrauber holt eine Kachel …</sub></td><td><img src="docs/kids/kids-hideout.jpg" alt="Ein Maulwurf hat sich dahinter versteckt" width="400"><br><sub>… und dahinter steckt ein Maulwurf</sub></td></tr>
+</table>
+<sub>Screenshots vom TV; die Namen sind Platzhalter.</sub>
+
+
 Du trägst `kids_apps` und `kids_pin` in `launcher/app/src/main/res/values/config.xml` ein. `tvhome://kids` (zum
 Beispiel aus Home Assistant) schaltet ihn ein, `tvhome://normal` oder die PIN hinter dem Eltern-Knopf schaltet ihn aus.
 
@@ -26,6 +35,11 @@ Beispiel aus Home Assistant) schaltet ihn ein, `tvhome://normal` oder die PIN hi
 - **Startet immer im Kindermodus** (`kids_on_standby`): nach Standby und nach einem Neustart, außer im Elternfenster.
 
 ### Fernsehzeit
+
+<table>
+  <tr><td><img src="docs/kids/kids-time-up.jpg" alt="Fernsehzeit ist vorbei" width="400"><br><sub>Fernsehzeit vorbei: gleich geht der TV aus</sub></td></tr>
+</table>
+
 Mit `kids_time_*` legst du fest:
 - Minuten pro Tag (werktags und am Wochenende)
 - eine Pause nach einer Sitzung
@@ -39,6 +53,11 @@ Geschenkte Minuten fliegen als Sterne in die Anzeige. `kids_time_webhook` meldet
 einen Home-Assistant-Webhook, zum Beispiel für ein Dashboard.
 
 ### Eltern-Home
+
+<table>
+  <tr><td><img src="docs/kids/parents-light.jpg" alt="Eltern-Home, hell" width="400"><br><sub>Eltern-Home, heller Look</sub></td><td><img src="docs/kids/parents-dark.jpg" alt="Eltern-Home, dunkel" width="400"><br><sub>Dunkler Look, Schein ohne Streifen</sub></td></tr>
+</table>
+
 - **`clock_pill`:** die Uhrzeit als kleine Pille. Ihr Menü trennt das VPN und verbindet Kopfhörer. Mit
   `headphones_manual` verbinden sich Bluetooth-Kopfhörer nur auf Wunsch.
 - **Zweite Fernbedienung** (zum Beispiel die Fire TV Remote per Bluetooth). `device_keys` gibt ihren Tasten andere
