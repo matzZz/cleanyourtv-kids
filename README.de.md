@@ -1,3 +1,62 @@
+> [!NOTE]
+> **Das ist ein Fork: cleanyourtv-kids.** Er besteht aus [CleanYourTV](https://github.com/Gathin23/cleanyourtv),
+> ergänzt um einen **Kindermodus mit Fernsehzeit** und ein paar Extras für das Eltern-Home, gebaut für den Google TV
+> einer Familie. Alles unter diesem Kasten ist das Original-README. Die Ergänzungen stecken alle im Launcher, und
+> **jede neue Option ist standardmäßig aus oder leer**. Ohne Einstellungen verhält er sich also wie das Original.
+
+## Was dieser Fork ergänzt
+
+### Kindermodus
+Du trägst `kids_apps` und `kids_pin` in `launcher/app/src/main/res/values/config.xml` ein. `tvhome://kids` (zum
+Beispiel aus Home Assistant) schaltet ihn ein, `tvhome://normal` oder die PIN hinter dem Eltern-Knopf schaltet ihn aus.
+
+- **Nur die Kinder-Apps.** App-Tasten, Einstellungen, Quellen und Sprachtasten der Fernbedienung sind aus. Fremde
+  Apps werden wieder geschlossen. Tastatur, Bildschirmschoner und Berechtigungsdialoge funktionieren weiter.
+- **Eigener Startbildschirm.** Er zeigt eine Wiese oder ein Aquarium, jeweils als Tag- und Nachtversion. Statt der
+  großen Uhr steht dort eine Begrüßung (`kids_greeting`, mehrere Texte mit `|` getrennt wechseln sich ab).
+- **Überraschungen.** Ab und zu fliegen oder schwimmen Tiere durchs Bild. Ein Hubschrauber oder eine Angel holt die
+  Kacheln weg, und hinter jeder versteckt sich etwas. Das Wegholen lässt sich auch per Mikrofon-Taste oder
+  `tvhome://surprise?name=stealall` anfordern. Danach gibt es 0 bis 2 „Sorry-Sterne“ als Bonus-Minuten.
+- **YouTube-Playlist als Kachel** (`kids_playlist`). Die Videos werden auf den TV geladen und laufen im eigenen
+  Player des Launchers, ohne Werbung, Suche und Vorschläge.
+- **Lautstärke-Grenzen** (`kids_volume`, `kids_volume_max`). Außerdem kann der TV in den Standby gehen, wenn auf dem
+  Kinder-Home länger nichts passiert (`kids_idle_off`).
+- **Eingänge.** Eine Konsole darf übernehmen, solange sie Signal liefert (`kids_inputs`). Ein HDMI-Gerät, das den TV
+  einschaltet (zum Beispiel ein Apple TV), kann durchgelassen werden (`kids_hdmi_wake_bypass`).
+- **Startet immer im Kindermodus** (`kids_on_standby`): nach Standby und nach einem Neustart, außer im Elternfenster.
+
+### Fernsehzeit
+Mit `kids_time_*` legst du fest:
+- Minuten pro Tag (werktags und am Wochenende)
+- eine Pause nach einer Sitzung
+- ein Zeitfenster
+- eine Warnung vor dem Ende
+
+Eltern ändern die Werte hinter der PIN oder per Link, etwa `tvhome://time?add=15`. Weitere Links pausieren in einer
+Minute, stellen den Leerlauf-Standby und das Elternfenster ein oder setzen die Sorry-Sterne zurück.
+
+Geschenkte Minuten fliegen als Sterne in die Anzeige. `kids_time_webhook` meldet den Stand etwa einmal pro Minute an
+einen Home-Assistant-Webhook, zum Beispiel für ein Dashboard.
+
+### Eltern-Home
+- **`clock_pill`:** die Uhrzeit als kleine Pille. Ihr Menü trennt das VPN und verbindet Kopfhörer. Mit
+  `headphones_manual` verbinden sich Bluetooth-Kopfhörer nur auf Wunsch.
+- **Zweite Fernbedienung** (zum Beispiel die Fire TV Remote per Bluetooth). `device_keys` gibt ihren Tasten andere
+  Aktionen, `wake_devices` lässt sie den TV wecken, und `scancode_devices` hält die Tastencodes der beiden
+  Fernbedienungen auseinander.
+- **Leuchten.** `glow_colors` gibt einer App eine feste Leuchtfarbe, und der breite Schein sowie der
+  `appearance`-Verlauf sind gedithert, damit keine Streifen entstehen.
+- **Bedienung.** `dock_gap` schafft Platz über dem Dock, und wer eine App mit Home verlässt, landet wieder auf ihrer
+  Kachel.
+- **Verstecktes Extra:** ein paar Zaubersprüche und die Karte des Rumtreibers auf der Personen-Taste.
+
+### Bauen
+Wie im Original (`launcher/build-and-install.sh`). Für Playlist und Kopfhörer braucht der Launcher zusätzlich
+`pm grant com.gathin.tvhome android.permission.READ_MEDIA_VIDEO` und `… BLUETOOTH_CONNECT`. Für den Kindermodus muss
+der Tastendienst `HomeKeyService` aktiv sein.
+
+---
+
 <p align="center">
   <a href="https://cleanyour.tv"><img src="docs/banner.png" alt="CleanYourTV. Dein Fernseher, ohne Werbung. Entferne die vorinstallierte Software von jedem Android TV oder Google TV über WLAN und ersetze den werbelastigen Startbildschirm durch einen aufgeräumten Launcher, der wie ein Apple TV aussieht. Kein Root, kein Kabel, nichts wird deinstalliert, und die Wiederherstellung ist eine Zeile." width="800"></a>
 </p>

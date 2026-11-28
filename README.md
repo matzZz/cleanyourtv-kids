@@ -1,3 +1,56 @@
+> [!NOTE]
+> **This is a fork: cleanyourtv-kids.** It is [CleanYourTV](https://github.com/Gathin23/cleanyourtv) plus a
+> **kids mode with screen time** and a few extras for the parents' Home, built for one family's Google TV. Everything
+> below this box is the original README. The additions are all in the launcher and **every new option is off or empty
+> by default**, so without settings it behaves like the original. German version: [README.de.md](README.de.md).
+
+## What this fork adds
+
+### Kids mode
+Set `kids_apps` (and `kids_pin`) in `launcher/app/src/main/res/values/config.xml`. `tvhome://kids` (from Home
+Assistant, for example) switches it on, `tvhome://normal` or the PIN on the parents' button switches it off.
+
+- **Only the kids' apps.** The remote's app keys, Settings, Inputs and voice keys are off. Apps outside the list are
+  closed again. The keyboard, the screensaver and the permission dialogs still work.
+- **Its own Home.** It shows a meadow or an aquarium, with a day and a night version, and a greeting line instead of the
+  big clock (`kids_greeting`, several texts separated by `|` take turns).
+- **Surprises.** Animals fly or swim across the screen now and then. A helicopter or a fishing line carries the tiles
+  off, and something hides behind each one. Carrying off can also be asked for with the remote's microphone key or
+  `tvhome://surprise?name=stealall`. Afterwards it brings back 0 to 2 "sorry stars" of extra minutes.
+- **A YouTube playlist as a tile** (`kids_playlist`). The videos are downloaded to the TV and play in the launcher's
+  own player, with no ads, search or suggestions.
+- **Volume limits** (`kids_volume`, `kids_volume_max`). The TV can also go to standby after idling on the kids' Home
+  (`kids_idle_off`).
+- **Inputs.** A console may take the screen while it has a signal (`kids_inputs`). An HDMI device that turns the TV
+  on, such as an Apple TV, can be let through (`kids_hdmi_wake_bypass`).
+- **Always starts in kids mode** (`kids_on_standby`): kids mode comes back after standby and after a restart, except
+  during the parents' hours.
+
+### Screen time
+`kids_time_*` sets minutes per day (weekdays and weekends), a break after a session, a time window and a warning
+before the end. Parents change these values behind the PIN or with links such as `tvhome://time?add=15`. Other
+links pause in a minute, set the idle standby and the parents' hours, and reset the sorry stars.
+
+Gifted minutes arrive as stars that fly into the counter. `kids_time_webhook` sends the status to a Home Assistant
+webhook about once a minute, for a dashboard.
+
+### Parents' Home
+- **`clock_pill`:** the time as a small pill, with a menu to disconnect the VPN and to connect headphones. With
+  `headphones_manual`, Bluetooth headphones only connect when asked to.
+- **A second remote** (a Bluetooth one, such as the Fire TV Remote). `device_keys` gives its keys other actions,
+  `wake_devices` lets it wake the TV, and `scancode_devices` keeps one remote's scancodes from catching the other's.
+- **Glow.** `glow_colors` gives an app a fixed glow colour, and the wide glow and the `appearance` gradient are
+  dithered so they show no bands.
+- **Layout.** `dock_gap` adds room above the dock, and leaving an app with Home puts the focus back on that app's tile.
+- **A hidden extra:** a few wizarding spells and a Marauder's map on the remote's profile key.
+
+### Building
+The same as the original (`launcher/build-and-install.sh`). For the playlist tile and the headphones, the launcher also
+needs `pm grant com.gathin.tvhome android.permission.READ_MEDIA_VIDEO` and `… BLUETOOTH_CONNECT`. Kids mode needs the
+key helper `HomeKeyService` enabled.
+
+---
+
 <p align="center">
   <a href="https://cleanyour.tv"><img src="https://raw.githubusercontent.com/Gathin23/cleanyourtv/main/docs/banner.png" alt="CleanYourTV. Your TV, minus the ads. Strip the bloatware from any Android TV or Google TV over Wi-Fi and replace the ad-filled home screen with a clean launcher that looks like an Apple TV. No root, no cable, nothing uninstalled, and a one-line restore." width="800"></a>
 </p>
