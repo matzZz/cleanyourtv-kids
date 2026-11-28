@@ -9,6 +9,8 @@
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- headphones_manual: which Bluetooth headphones are connected. A runtime permission: pm grant it. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Needed since Android 10 to read the Wi-Fi network name for the network pill. Never requested at
          runtime: build-and-install grants it with pm grant, so lint's Android 12 "ask for COARSE with
          FINE" rule does not apply here. -->
@@ -68,9 +70,33 @@
         <!-- Coocaa OS sources for the Inputs menu (coocaa_sources); see CoocaaSources. -->
         <provider android:authorities="com.skyworth.tv.provider" />
         <provider android:authorities="com.skyworth.tv.sdk.provider" />
+        <!-- Kids mode lets screensavers and keyboards through (HomeKeyService). -->
+        <intent>
+            <action android:name="android.service.dreams.DreamService" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
+        <!-- kids_inputs: the app that shows an HDMI port, and the input picker it must not open. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="vnd.android.cursor.item/channel" />
+        </intent>
+        <intent>
+            <action android:name="com.android.tv.action.VIEW_INPUTS" />
+        </intent>
     </queries>
 
+    <!-- Kids mode's screen time reports to Home Assistant on the home network (kids_time_webhook, plain HTTP). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- kids_playlist: KidsVideos downloads while the screen is off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- kids_playlist: videos copied into Movies/<playlist>/ by other means (adb push) belong to no app; reading them
+         needs this, granted with `pm grant` (build-and-install.sh). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+
     <application
+        android:usesCleartextTraffic="true"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
@@ -104,7 +130,59 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Kids mode on and off (Kids, config.xml kids_apps), e.g. from Home Assistant's Android TV Remote. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tvhome" android:host="kids" />
+                <data android:scheme="tvhome" android:host="normal" />
+                <!-- Shows one out-of-time picture for 15 s without stopping anything (MainActivity.preview). -->
+                <data android:scheme="tvhome" android:host="preview" />
+                <data android:scheme="tvhome" android:host="backdrop" />
+                <data android:scheme="tvhome" android:host="appearance" />
+            </intent-filter>
         </activity>
+
+        <!-- The Ugoos UR02's microphone key: the system starts a voice search; in kids mode it carries the tiles off. -->
+        <activity
+            android:name=".VoiceKeyActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.speech.action.WEB_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- Kids mode's screen time from Home Assistant: tvhome://time?add=15 and the like (KidsTime). -->
+        <activity
+            android:name=".KidsTimeLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tvhome" android:host="time" />
+                <data android:scheme="tvhome" android:host="videos" />
+                <data android:scheme="tvhome" android:host="surprise" />
+            </intent-filter>
+        </activity>
+        <!-- kids_playlist: the nightly download (KidsVideos.scheduleNightly). -->
+        <receiver android:name=".KidsVideos$Nightly" android:exported="false" />
+
+        <!-- Kids mode's YouTube playlist (config.xml kids_playlist), opened by its unicorn tile. -->
+        <activity
+            android:name=".KidsPlayerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|uiMode"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
         <activity
             android:name=".LauncherSettingsActivity"

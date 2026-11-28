@@ -70,8 +70,95 @@
         <item quantity="other">%1$d Apps</item>
     </plurals>
     <string name="greeting_with_name">%1$s, %2$s</string>
+    <string name="kids_tile">Kinder</string>
+    <string name="kids_playlist_tile">Einhorn-Videos</string>
+    <string name="kids_playlist_failed">Die Einhorn-Videos gehen gerade nicht.</string>
+    <string name="kids_playlist_loading">Die Einhorn-Videos werden noch geladen. Gleich nochmal probieren!</string>
+    <string name="kids_exit">Eltern</string>
+    <string name="kids_wrong_pin">Falsche PIN</string>
+    <string name="kids_time_unlimited">Heute ohne Zeitlimit</string>
+    <plurals name="kids_time_left">
+        <item quantity="one">Noch %d Minute Fernsehzeit</item>
+        <item quantity="other">Noch %d Minuten Fernsehzeit</item>
+    </plurals>
+    <plurals name="kids_time_stop_break">
+        <item quantity="one">Noch %1$d Minute Pause\nZeit zum Spielen, Toben und Malen!</item>
+        <item quantity="other">Noch %1$d Minuten Pause\nZeit zum Spielen, Toben und Malen!</item>
+    </plurals>
+    <string name="kids_time_stop_day">Die Fernsehzeit für heute ist vorbei.\nMorgen geht es weiter!</string>
+    <string name="kids_time_stop_early">Fernsehen geht erst ab %1$s Uhr.</string>
+    <string name="kids_time_stop_late">Für heute ist Schluss.</string>
+    <string name="kids_time_stop_standby">Der Fernseher geht gleich aus.</string>
+    <plurals name="kids_time_notice_break">
+        <item quantity="one">Noch %d Minute, dann ist Pause</item>
+        <item quantity="other">Noch %d Minuten, dann ist Pause</item>
+    </plurals>
+    <plurals name="kids_time_notice_day">
+        <item quantity="one">Noch %d Minute Fernsehzeit für heute</item>
+        <item quantity="other">Noch %d Minuten Fernsehzeit für heute</item>
+    </plurals>
+    <plurals name="kids_time_notice_late">
+        <item quantity="one">Noch %d Minute, dann ist für heute Schluss</item>
+        <item quantity="other">Noch %d Minuten, dann ist für heute Schluss</item>
+    </plurals>
+    <string name="kids_parents_exit">Zum normalen Fernsehen</string>
+    <string name="vpn_disconnect">VPN trennen</string>
+    <string name="vpn_disconnecting">VPN wird getrennt …</string>
+    <string name="headphones_disconnect">Kopfhörer trennen</string>
+    <string name="headphones_connect">Kopfhörer verbinden</string>
+    <string name="headphones_connecting">Kopfhörer werden verbunden …</string>
+    <string name="headphones_disconnecting">Kopfhörer werden getrennt …</string>
+    <string name="kids_parents_title">Elternmenü</string>
+    <string name="kids_parents_add">+%1$d Minuten</string>
+    <string name="kids_parents_unlimited">Heute ohne Limit</string>
+    <string name="kids_parents_end_break">Pause beenden</string>
+    <string name="kids_parents_reset">Heutige Zeit neu starten</string>
+    <string name="kids_parents_settings">Fernsehzeit einstellen</string>
+    <string name="kids_time_set_weekday">Mo–Fr (Minuten)</string>
+    <string name="kids_time_set_weekend">Sa/So (Minuten)</string>
+    <string name="kids_time_set_session">Am Stück (Minuten)</string>
+    <string name="kids_time_set_break">Pause (Minuten)</string>
+    <string name="kids_time_set_from">Erlaubt ab</string>
+    <string name="kids_time_set_until">Erlaubt bis</string>
+    <string name="kids_time_set_warn">Hinweis vorher (Minuten)</string>
+    <string name="kids_time_set_idle_off">Ausschalten im Kindermenü ohne App nach (Minuten, 0 = nie)</string>
+    <string name="kids_time_set_parents_from">Startet im Elternmodus ab (gleiche Zeit wie „bis“ = nie)</string>
+    <string name="kids_time_set_parents_until">Startet im Elternmodus bis</string>
+    <string name="kids_time_save">Speichern</string>
+    <string name="kids_pin_change">PIN ändern</string>
+    <string name="kids_pin_hint">Neue PIN, 4 bis 8 Ziffern</string>
+    <string name="kids_pin_changed">PIN geändert</string>
+    <string name="kids_time_stop_locked">Der Fernseher ist gerade gesperrt.</string>
+    <string name="kids_parents_lock">Fernseher sperren</string>
+    <string name="kids_parents_unlock">Sperre aufheben</string>
+    <string name="kids_parents_settings_pill">Einstellungen</string>
+    <string name="kids_settings_today">Heute</string>
+    <string name="kids_settings_limits">Zeitlimits</string>
+    <string name="kids_settings_times">Uhrzeiten</string>
+    <string name="kids_settings_off">Ausschalten</string>
+    <string name="kids_settings_paused">Gerade ist Pause</string>
+    <plurals name="kids_settings_left">
+        <item quantity="one">Heute noch %d Minute</item>
+        <item quantity="other">Heute noch %d Minuten</item>
+    </plurals>
+    <plurals name="kids_settings_break_in">
+        <item quantity="one">nächste Pause in %d Minute</item>
+        <item quantity="other">nächste Pause in %d Minuten</item>
+    </plurals>
+    <plurals name="kids_time_stop_countdown">
+        <item quantity="one">Der Fernseher geht in %d Sekunde aus.</item>
+        <item quantity="other">Der Fernseher geht in %d Sekunden aus.</item>
+    </plurals>
+    <plurals name="kids_idle_off_countdown">
+        <item quantity="one">🌙 Der Fernseher geht gleich aus · noch %d Sekunde</item>
+        <item quantity="other">🌙 Der Fernseher geht gleich aus · noch %d Sekunden</item>
+    </plurals>
+    <string name="kids_bypass_notice">%1$s wird gestartet</string>
+    <string name="kids_console_notice">Kindermodus!</string>
     <string name="game_live">Jetzt live</string>
     <string name="clock_format_system">System</string>
     <string name="clock_format_12">12 Stunden</string>
     <string name="clock_format_24">24 Stunden</string>
+    <string name="appearance_dark">Dunkel</string>
+    <string name="appearance_light">Hell</string>
 </resources>

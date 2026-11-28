@@ -153,9 +153,96 @@
     <!-- Cinematic top shelf (cinematic_home): the line under the focused dock app's name; %1$s is when it was
          last opened, e.g. "5 minutes ago" or "yesterday, 9:40 pm". -->
     <string name="last_opened">Last opened %1$s</string>
+    <string name="kids_tile">Kids</string>
+    <string name="kids_playlist_tile">Unicorn videos</string>
+    <string name="kids_playlist_failed">The unicorn videos are not playing right now.</string>
+    <string name="kids_playlist_loading">The unicorn videos are still downloading. Try again later!</string>
+    <string name="kids_exit">Parents</string>
+    <string name="kids_wrong_pin">Wrong PIN</string>
+    <string name="kids_time_unlimited">No time limit today</string>
+    <plurals name="kids_time_left">
+        <item quantity="one">%d minute of TV left</item>
+        <item quantity="other">%d minutes of TV left</item>
+    </plurals>
+    <plurals name="kids_time_stop_break">
+        <item quantity="one">%1$d more minute of break\nTime to play, run around or draw!</item>
+        <item quantity="other">%1$d more minutes of break\nTime to play, run around or draw!</item>
+    </plurals>
+    <string name="kids_time_stop_day">That\'s all the TV for today.\nMore tomorrow!</string>
+    <string name="kids_time_stop_early">TV starts at %1$s.</string>
+    <string name="kids_time_stop_late">That\'s it for today.</string>
+    <string name="kids_time_stop_standby">The TV will switch off in a moment.</string>
+    <plurals name="kids_time_notice_break">
+        <item quantity="one">%d more minute, then it\'s break time</item>
+        <item quantity="other">%d more minutes, then it\'s break time</item>
+    </plurals>
+    <plurals name="kids_time_notice_day">
+        <item quantity="one">%d more minute of TV today</item>
+        <item quantity="other">%d more minutes of TV today</item>
+    </plurals>
+    <plurals name="kids_time_notice_late">
+        <item quantity="one">%d more minute, then that\'s it for today</item>
+        <item quantity="other">%d more minutes, then that\'s it for today</item>
+    </plurals>
+    <string name="kids_parents_exit">Back to normal TV</string>
+    <string name="vpn_disconnect">Disconnect VPN</string>
+    <string name="vpn_disconnecting">Disconnecting VPN…</string>
+    <string name="headphones_disconnect">Disconnect headphones</string>
+    <string name="headphones_connect">Connect headphones</string>
+    <string name="headphones_connecting">Connecting headphones…</string>
+    <string name="headphones_disconnecting">Disconnecting headphones…</string>
+    <string name="kids_parents_title">Parents menu</string>
+    <string name="kids_parents_add">+%1$d minutes</string>
+    <string name="kids_parents_unlimited">No limit today</string>
+    <string name="kids_parents_end_break">End the break</string>
+    <string name="kids_parents_reset">Start today\'s time again</string>
+    <string name="kids_parents_settings">Screen time settings</string>
+    <string name="kids_time_set_weekday">Mon–Fri (minutes)</string>
+    <string name="kids_time_set_weekend">Sat/Sun (minutes)</string>
+    <string name="kids_time_set_session">In a row (minutes)</string>
+    <string name="kids_time_set_break">Break (minutes)</string>
+    <string name="kids_time_set_from">Allowed from</string>
+    <string name="kids_time_set_until">Allowed until</string>
+    <string name="kids_time_set_warn">Notice before (minutes)</string>
+    <string name="kids_time_set_parents_from">Comes on in parents\' mode from (same time as until = never)</string>
+    <string name="kids_time_set_parents_until">Comes on in parents\' mode until</string>
+    <string name="kids_time_set_idle_off">Off on the kids\' Home without an app after (minutes, 0 = never)</string>
+    <string name="kids_time_save">Save</string>
+    <string name="kids_pin_change">Change PIN</string>
+    <string name="kids_pin_hint">New PIN, 4 to 8 digits</string>
+    <string name="kids_pin_changed">PIN changed</string>
+    <string name="kids_time_stop_locked">The TV is locked right now.</string>
+    <string name="kids_parents_lock">Lock the TV</string>
+    <string name="kids_parents_unlock">Unlock the TV</string>
+    <string name="kids_parents_settings_pill">Settings</string>
+    <string name="kids_settings_today">Today</string>
+    <string name="kids_settings_limits">Time limits</string>
+    <string name="kids_settings_times">Times of day</string>
+    <string name="kids_settings_off">Switching off</string>
+    <string name="kids_settings_paused">On a break right now</string>
+    <plurals name="kids_settings_left">
+        <item quantity="one">%d minute left today</item>
+        <item quantity="other">%d minutes left today</item>
+    </plurals>
+    <plurals name="kids_settings_break_in">
+        <item quantity="one">next break in %d minute</item>
+        <item quantity="other">next break in %d minutes</item>
+    </plurals>
+    <plurals name="kids_time_stop_countdown">
+        <item quantity="one">The TV switches off in %d second.</item>
+        <item quantity="other">The TV switches off in %d seconds.</item>
+    </plurals>
+    <plurals name="kids_idle_off_countdown">
+        <item quantity="one">🌙 The TV switches off in a moment · %d second</item>
+        <item quantity="other">🌙 The TV switches off in a moment · %d seconds</item>
+    </plurals>
+    <string name="kids_bypass_notice">Starting %1$s</string>
+    <string name="kids_console_notice">Kids mode!</string>
     <!-- game_day: a game on now, in the race panel. -->
     <string name="game_live">Live now</string>
     <string name="clock_format_system">System</string>
     <string name="clock_format_12">12-hour</string>
     <string name="clock_format_24">24-hour</string>
+    <string name="appearance_dark">Dark</string>
+    <string name="appearance_light">Light</string>
 </resources>

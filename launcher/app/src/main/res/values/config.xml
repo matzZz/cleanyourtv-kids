@@ -28,6 +28,59 @@
          set "fill_dock": false. -->
     <bool name="fill_dock">true</bool>
 
+    <!-- Kids mode: with apps listed here, tvhome://kids (e.g. from Home Assistant) shows only these apps and turns
+         the remote's app, Settings, Inputs and voice keys off; tvhome://normal or kids_pin on the parents' button
+         leaves it. Empty: no kids mode. A theme can set "kids_apps" and "kids_pin". -->
+    <string-array name="kids_apps">
+    </string-array>
+    <string name="kids_pin" translatable="false"></string>
+    <!-- Kids mode's screen time (KidsTime): minutes per day on weekdays and at weekends, a break of kids_time_break
+         minutes after kids_time_session minutes in a row, only between kids_time_from and kids_time_until, a notice
+         kids_time_warn minutes before the end. These are the starting values; parents change them behind the PIN or
+         from Home Assistant (tvhome://time links). kids_time false: no limit. -->
+    <bool name="kids_time">false</bool>
+    <integer name="kids_time_weekday">60</integer>
+    <integer name="kids_time_weekend">90</integer>
+    <integer name="kids_time_session">30</integer>
+    <integer name="kids_time_break">30</integer>
+    <string name="kids_time_from" translatable="false">08:00</string>
+    <string name="kids_time_until" translatable="false">19:00</string>
+    <integer name="kids_time_warn">5</integer>
+    <!-- Kids mode: the TV goes to standby after this many minutes on the kids' Home without an app (the screensaver
+         counts as Home); 0 never. A starting value: parents change it behind the PIN or with tvhome://time?idle_off=. -->
+    <integer name="kids_idle_off">0</integer>
+    <!-- Home Assistant webhook that gets the screen-time status about once a minute while the TV is on (JSON), e.g.
+         http://homeassistant.local:8123/api/webhook/<your webhook id>. Empty: the launcher sends nothing. -->
+    <string name="kids_time_webhook" translatable="false"></string>
+
+    <!-- Kids mode's volume (0-100, the TV's own scale): set to kids_volume each time kids mode starts or the TV comes
+         on in it; Volume up stops at kids_volume_max. -1 leaves the volume alone. -->
+    <integer name="kids_volume">-1</integer>
+    <integer name="kids_volume_max">-1</integer>
+
+    <!-- Kids mode: a device that switches the TV on over HDMI-CEC (an Apple TV with its own remote) is shown
+         straight away, without kids mode's limits, until Home or a kids' app comes back. Detected as: the input
+         player comes up within 20 s of the screen going on, no key pressed on the TV's remotes, the console off;
+         kids mode goes back to Home when the screen goes off. Anyone with that device's remote can use this. -->
+    <bool name="kids_hdmi_wake_bypass">false</bool>
+
+    <!-- Kids mode: switched on each time the TV goes to standby, so it always comes back on in kids mode (the
+         parents leave it with the PIN or Home Assistant; kids_hdmi_wake_bypass still lets the HDMI device through). -->
+    <bool name="kids_on_standby">false</bool>
+
+    <!-- Kids mode: TV inputs that may take the screen while they have a signal (a games console that asks for it
+         over HDMI-CEC); when the signal goes, back to the kids' Home. Their input picker stays blocked.
+         e.g. <item>com.mediatek.tis/.HdmiInputService/HW5</item> -->
+    <string-array name="kids_inputs">
+    </string-array>
+    <!-- Kids mode's header: this text where the big clock is, the time small above it. Several texts separated by | take
+         turns at random each time Home comes up, e.g. "Hello Anna and Ben|Hello Ben and Anna". Empty keeps the normal header. -->
+    <string name="kids_greeting" translatable="false"></string>
+    <!-- Kids mode: a YouTube playlist (its link or its list= id) as a unicorn tile next to the kids' apps. KidsVideos
+         keeps its videos in Movies/<playlist name>/ (every night, on standby, on tvhome://videos) and KidsPlayerActivity
+         plays them, without ads, search or suggestions; screen time counts as for an app. Empty: no tile. -->
+    <string name="kids_playlist" translatable="false"></string>
+
     <!-- Apps never shown as tiles (e.g. the Live TV app, which the Inputs menu already covers). -->
     <string-array name="hidden_apps">
         <item>com.mediatek.wwtv.tvcenter</item>
@@ -165,6 +218,23 @@
          com.xiaomi.mitv.tvplayer.EXTSRC_PLAY and MStar numbers: HW5=23, HW6=24, HW7=25, HW8=-, HW2=2,
          HW3=-, HW4=- (see examples/redmi-mitv-mftp0). Leave empty to omit. -->
     <string-array name="input_sources" translatable="false">
+    </string-array>
+
+    <!-- Keys that do something else on one remote only: "device name|Android keycode|action", actions volume_down,
+         volume_up, power (standby) and center (OK). The Fire TV Remote has no volume keys, e.g.
+         <item>Amazon Fire TV Remote|89|volume_down</item> (Rewind quieter) and |90|volume_up (Fast forward louder). -->
+    <string-array name="device_keys">
+    </string-array>
+
+    <!-- Remotes that drop their Bluetooth link while the TV sleeps, so the first press only reconnects: when one
+         connects again with the TV off, the TV turns on. Empty: off. -->
+    <string-array name="wake_devices">
+    </string-array>
+
+    <!-- Input devices the scancode entries (app_keys "scan:", settings_key_scancodes) apply to, by name; empty means
+         every device. A second remote can send one of those scancodes for an ordinary key: the Amazon Fire TV Remote
+         sends OK as KEY_KPENTER (96), the YouTube button's scancode on some TV remotes. -->
+    <string-array name="scancode_devices">
     </string-array>
 
     <!-- Remote buttons that open Settings, by Linux scancode (HOME_KEY_SERVICE=1 build-and-install.sh). Remotes
@@ -314,6 +384,14 @@
     <!-- Inputs, Wi-Fi and Settings folded into one round gear at the top right, like Google TV: OK drops a menu
          with the three, hold OK keeps the launcher menu. Off by default; a theme can set "top_menu": true. -->
     <bool name="top_menu">false</bool>
+    <!-- The time as one small pill in the top right corner instead of the big clock, greeting and date, like
+         Apple TV. OK on it opens the top_menu dropdown (Inputs, Settings). Ignored in kids mode. Off by default;
+         a theme can set "clock_pill": true. -->
+    <bool name="clock_pill">false</bool>
+    <!-- Bluetooth headphones connect only when asked for (clock menu "Connect headphones", or by hand in the TV
+         settings): any other connection, the TV's own or one the headphones start, HomeKeyService drops again.
+         With clock_pill, headphones show beside the time. Needs BLUETOOTH_CONNECT (pm grant). -->
+    <bool name="headphones_manual">false</bool>
     <!-- A direct Launcher settings action instead of TV Settings in the header (or top_menu).
          Off by default; a theme can set "launcher_settings_button": true. -->
     <bool name="launcher_settings_button">false</bool>
@@ -414,6 +492,9 @@
     <!-- Grid rows left visible under the dock on the home screen. 0 = dock sits at the very bottom. Tiles shrink if
          the dock, its title and this many rows would not otherwise fit the screen height. -->
     <integer name="rows_below_dock">0</integer>
+
+    <!-- Extra room between the header (clock) and the dock, in dp, taken from the room under the last row. 0: none. -->
+    <integer name="dock_gap">0</integer>
 
     <!-- The focused dock app's name in large type above the dock. false keeps only the glow, which leaves room
          for bigger tiles when rows_below_dock is 2 or 3. -->
@@ -522,6 +603,10 @@
          only background_color or the wallpaper behind everything. Can also be set with "ambient_glow": false in a
          theme's config.json. -->
     <bool name="ambient_glow">true</bool>
+    <!-- A fixed glow colour for some apps, as "package|#RRGGBB", instead of the colour sampled from the banner
+         (RTL+'s banner has three colours and none in the majority, so it glows grey), e.g.
+         <item>de.rtli.tvnow|#9900E6</item>. Empty: every app sampled. -->
+    <string-array name="glow_colors"></string-array>
     <!-- true: when the focus moves to an app of another colour, the ambient glow takes the new colour in one frame
          instead of dimming and fading back in. Each frame of that fade repaints the whole screen, about 40 per key
          press, which a slow GPU such as the Mali-G52 cannot keep up with. Can also be set with "glow_snap" in a
@@ -556,6 +641,9 @@
          colour washes down from the top edge and fades to black, brightest along the top). The cinematic shelf
          keeps its own glow. Can also be set with "glow_style": "horizon" in a theme's config.json. -->
     <string name="glow_style" translatable="false">radial</string>
+    <!-- appearance: "" (off), "light", "dark" or "auto" (light from sunrise until half an hour after sunset at
+         latitude/longitude, dark otherwise): a plain gradient behind Home instead of a wallpaper. -->
+    <string name="appearance" translatable="false"></string>
     <!-- The focus highlight's look: glass (the default: a translucent slab with a bright top sheen, a crisp rim and a
          faint outer glow), rim (the crisp rim alone, no sheen, fill or glow, for a quiet focus over a wallpaper) or
          halo (the rim with a lighter outer glow). Can also be set with "glass_style": "rim" in a theme's config.json. -->

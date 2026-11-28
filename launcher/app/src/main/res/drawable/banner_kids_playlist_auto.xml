@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The unicorn tile (kids_playlist): level 0 by day, level 1 from 17:00 (AppAdapter.setNight, KidsBackdrop.isNight). -->
+<level-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/banner_kids_playlist" android:maxLevel="0" />
+    <item android:drawable="@drawable/banner_kids_playlist_night" android:maxLevel="1" />
+</level-list>

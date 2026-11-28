@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NewPipeExtractor (kids_playlist) is published only there.
+        maven { url 'https://jitpack.io' }
     }
 }
 rootProject.name = "tvhome"

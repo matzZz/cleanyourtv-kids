@@ -3,6 +3,7 @@ package com.gathin.tvhome;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -62,11 +63,14 @@ import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.PopupWindow;
+import android.widget.ScrollView;
+import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -80,6 +84,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.io.File;
 import java.io.IOException;
 import java.time.LocalDate;
+import java.util.Random;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -104,6 +109,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static final int LAUNCHER_SETTINGS_REQUEST = 42;
     /** Sent by QuickSettingsActivity: open Launcher settings from here so Home rebuilds when they close. */
     static final String ACTION_LAUNCHER_SETTINGS = "com.gathin.tvhome.action.LAUNCHER_SETTINGS";
+    /** From HomeKeyService (wake_devices): turn the screen back on as Home comes up. */
+    static final String EXTRA_WAKE = "com.gathin.tvhome.extra.WAKE";
     /** Sent by the "library" action word of app_keys: open the App library over Home (needs app_library). */
     static final String ACTION_APP_LIBRARY = "com.gathin.tvhome.action.APP_LIBRARY";
     /** The system input switcher, forwarded here by InputsRequestActivity while handle_view_inputs is on. */
@@ -144,6 +151,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private AppAdapter adapter;
     private RecyclerView grid;
     private FrameLayout root;
+    /** appearance (config.xml): "", "dark", "light" or "auto"; lightLook is what shows now. */
+    private String appearance = "", latitude = "", longitude = "";
+    private boolean lightLook;
+    private DockDecoration dockDecoration;
+    private Drawable clockLook;
+    private android.content.res.ColorStateList clockInk;
     private WallpaperPlayer wallpaperPlayer;
     private GlassView glass;
     private View ambient;
@@ -184,6 +197,129 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView greeting;
     private View clockBlock;
     private View btnInputs;
+    /** Kids mode (Kids): only the kids' apps, the remote's other keys off, the PIN on the parents' button. */
+    private boolean kids;
+    /** Kids mode's drawn backdrop; null outside it. */
+    private KidsBackdrop kidsBackdrop;
+    /** tvhome://surprise from Home Assistant (KidsTimeLinkActivity): played as Home comes to the front. */
+    private static String pendingSurprise;
+
+    /** True when Home was in front and plays it now; false when the caller has to bring Home up (it plays then). */
+    static boolean askSurprise(String name) {
+        MainActivity home = front.get();
+        if (inFront && home != null && home.kidsSurprise != null) {
+            home.kidsSurprise.playNow(name);
+            return true;
+        }
+        if (inFront && home != null && home.parentsMagic != null && ParentsMagic.isSpell(name)) {
+            home.parentsMagic.play(name);
+            return true;
+        }
+        pendingSurprise = name == null ? "" : name;
+        return false;
+    }
+
+    /** Kids mode: a small animation every 5 to 20 s while Home sits idle. */
+    private KidsSurprise kidsSurprise;
+    /** Minutes Home Assistant added while Home was not in front: their stars play as it comes back. */
+    private static int pendingGift;
+    /** While the stars fly in: the minutes the time line shows (counting up); -1 otherwise. */
+    private int giftShown = -1;
+
+    /** tvhome://time?add=N (KidsTimeLinkActivity): the stars now, or when the kids' Home comes to the front. */
+    static void askTimeGift(int minutes) {
+        MainActivity home = front.get();
+        if (inFront && home != null && home.kidsSurprise != null) {
+            home.root.postDelayed(() -> home.timeGift(minutes), 300);
+        } else {
+            pendingGift = Math.min(60, pendingGift + minutes);
+        }
+    }
+
+    /** One star per minute flies into the time line under the greeting, which counts up from the old time. */
+    private void timeGift(int minutes) {
+        if (kidsSurprise == null || kidsLeft == null || kidsTimeConfig == null) return;
+        kidsSurprise.timeGift(minutes, giftLine(minutes));
+    }
+
+    /** The time line under the greeting, showing minutes fewer for now; each star's count() adds one back. */
+    private KidsSurprise.GiftLine giftLine(int minutes) {
+        KidsTime t = KidsTime.load(this, kidsTimeConfig);
+        KidsTime.Moment m = KidsTime.Moment.of(System.currentTimeMillis());
+        long left = t.leftMs(m);
+        boolean counts = t.block(m) == KidsTime.Block.NONE && left != Long.MAX_VALUE;
+        giftShown = counts ? Math.max(0, (int) ((left + 59_999L) / 60_000L) - minutes) : -1;
+        refreshKidsTime();
+        return new KidsSurprise.GiftLine() {
+            @Override
+            public float[] numberCentre() {
+                int[] at = new int[2];
+                kidsLeft.getLocationOnScreen(at);
+                CharSequence text = kidsLeft.getText();
+                android.text.Layout layout = kidsLeft.getLayout();
+                int from = 0, to = 0;
+                for (int i = 0; i < text.length(); i++) {
+                    if (Character.isDigit(text.charAt(i))) {
+                        if (to == 0) from = i;
+                        to = i + 1;
+                    } else if (to > 0) {
+                        break;
+                    }
+                }
+                float x = kidsLeft.getWidth() / 3f, y = kidsLeft.getHeight() / 2f;
+                if (layout != null && to > from) {
+                    x = kidsLeft.getTotalPaddingLeft() + (layout.getPrimaryHorizontal(from) + layout.getPrimaryHorizontal(to)) / 2;
+                    y = kidsLeft.getTotalPaddingTop() + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f;
+                }
+                return new float[]{at[0] + x, at[1] + y};
+            }
+
+            @Override
+            public void count() {
+                if (giftShown < 0) return;
+                giftShown++;
+                refreshKidsTime();
+                kidsLeft.setPivotX(0);
+                kidsLeft.setPivotY(kidsLeft.getHeight() / 2f);
+                kidsLeft.setScaleX(1.18f);
+                kidsLeft.setScaleY(1.18f);
+                kidsLeft.setTextColor(0xFFFFE066);
+                kidsLeft.animate().scaleX(1f).scaleY(1f).setDuration(260).withEndAction(() -> kidsLeft.setTextColor(0xE6FFFFFF)).start();
+            }
+
+            @Override
+            public void done() {
+                giftShown = -1;
+                kidsLeft.setTextColor(0xE6FFFFFF);
+                refreshKidsTime();
+            }
+        };
+    }
+    /** The parents' Home: a spell on the person key (owl post, the golden snitch, Wingardium Leviosa). */
+    private ParentsMagic parentsMagic;
+
+    /** The person key outside kids mode: true when Home was in front and a spell plays. */
+    static boolean askMagic() {
+        MainActivity home = front.get();
+        if (!inFront || home == null || home.parentsMagic == null) return false;
+        home.parentsMagic.playRandom();
+        return true;
+    }
+    private final BroadcastReceiver backdropShuffle = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (kidsBackdrop != null) kidsBackdrop.shuffle();
+        }
+    };
+    /** Kids mode's screen time (kids_time): its config, the "time left" line and the out-of-time notice; null when off. */
+    private Config kidsTimeConfig;
+    private TextView kidsLeft, kidsStop, kidsStopCount;
+    /** The out-of-time notice: its picture and the box holding it, the reason and the countdown. */
+    private LinearLayout kidsStopBox;
+    private KidsStopArt kidsStopArt;
+    /** Kids mode's greeting line and its kids_greeting variants; null and empty without one. */
+    private TextClock kidsHello;
+    private List<String> kidsGreetings = Collections.emptyList();
     /** config show_inputs_pill: false keeps the Inputs pill hidden even when the TV has inputs. */
     private boolean showInputsPill = true;
     private TextView btnWifi;
@@ -250,6 +386,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static int lastFocused = 0;
     /** App of the last focused tile, so focus follows it when the app list changes. */
     private static String lastFocusedKey;
+    /** Set in onStop, cleared in onResume: onNewIntent runs after onStart, so {@code stopped} is already false there. */
+    private boolean backFromApp;
     private float density;
     /** Module cards (res/values/config.xml, module_cards): discovered on resume, shown only after the owner's Show. */
     private boolean moduleCards;
@@ -326,8 +464,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * reach Home after onPause, when that key opened another app, and must not start the clock over the app.
      */
     private boolean resumed;
-    /** Some Home between onResume and onPause, for HomeKeyService's second look after a stock_home_redirect. */
+    /** Some Home between onResume and onPause, for HomeKeyService's second look after a stock_home_redirect, and
+     *  where kids_idle_off's count starts when the service (re)connects over Home. */
     static volatile boolean inFront;
+    /** The resumed Home, for kids_idle_off's countdown (showIdleOff). */
+    private static java.lang.ref.WeakReference<MainActivity> front = new java.lang.ref.WeakReference<>(null);
+    /** When kids_idle_off puts the TV to standby (wall clock), or 0. */
+    private static long idleOffAt;
     /** Rebuild the tiles on the way back to Home only when apps changed meanwhile (TileRefresh). */
     private final TileRefresh tileRefresh = new TileRefresh();
     /** PackageManager's change counter at the last rebuild, to catch a package broadcast that never arrived. */
@@ -365,6 +508,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private RecyclerView.OnScrollListener pendingFocusScroll;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable pauseMagic = () -> {
+        if (!resumed && parentsMagic != null) parentsMagic.pause();
+    };
     /** Refreshes the network pill when the connection changes: at boot Wi-Fi often connects after Home is shown. */
     private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
         @Override
@@ -443,6 +589,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         public void run() {
             updateGreeting();
             updatePanel();
+            if (kidsBackdrop != null && kidsBackdrop.refresh()) setKidsNight(kidsBackdrop.isNightNow());
+            if (!appearance.isEmpty()) applyAppearance(false);
+            refreshKidsTime();
             // The pill follows the network callbacks and each return to Home; only the festive light follows the
             // signal level, so only it needs this minute's binder calls (about 7 ms on the UI thread).
             if (festive) updateWifiLabel();
@@ -462,8 +611,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         density = getResources().getDisplayMetrics().density;
+        // A tvhome://kids or tvhome://normal link that started Home: switch first, so the config below follows it.
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_WAKE, false)) turnScreenOn(true);
+        boolean switched = Kids.handle(this, getIntent());
         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
         Config cfg = Config.load(this);
+        kids = cfg.kids;
+        if (switched && kids) Kids.startVolume(this, cfg);
+        if (kids && cfg.kidsTime) kidsTimeConfig = cfg;
         homeAppKeys = RemoteKeys.parseAppKeys(cfg.appKeys);
         clockFormat = cfg.clockFormat;
         ClockFormat.apply(getWindow().getDecorView(), clockFormat);
@@ -528,6 +683,83 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glowSnap = cfg.glowSnap;
         appGlow = cfg.appGlow;
         if (!ambientGlow) ambient.setVisibility(View.GONE);
+        if (kids) {
+            // Kids mode draws its own scene (meadow by day, stars from 17:00, or the aquarium) instead of the sky and the
+            // app glow; each time the TV comes on it picks the meadow or the aquarium anew.
+            kidsBackdrop = new KidsBackdrop();
+            // The tiles on screen, for the animals to tickle and land on.
+            kidsSurprise = new KidsSurprise(root, kidsBackdrop, () -> {
+                List<View> shown = new ArrayList<>();
+                android.graphics.Rect seen = new android.graphics.Rect();
+                for (int i = 0; grid != null && i < grid.getChildCount(); i++) {
+                    View tile = grid.getChildAt(i);
+                    if (tile.isShown() && tile.getGlobalVisibleRect(seen) && seen.height() > tile.getHeight() / 2) shown.add(tile);
+                }
+                return shown;
+            });
+            // After a carry-off the kids asked for, the thief brings a star or two: real bonus minutes, 6 a day at most.
+            kidsSurprise.setSorryListener(new KidsSurprise.SorryListener() {
+                @Override
+                public int grant(int wanted) {
+                    if (kidsTimeConfig == null) return wanted;   // no screen time: just the stars
+                    KidsTime t = KidsTime.load(MainActivity.this, kidsTimeConfig);
+                    int n = t.grantSorry(KidsTime.Moment.of(System.currentTimeMillis()), wanted);
+                    t.save(MainActivity.this);
+                    HomeKeyService.timeChanged();
+                    return n;
+                }
+
+                @Override
+                public KidsSurprise.GiftLine line(int granted) {
+                    return kidsLeft != null && kidsTimeConfig != null ? giftLine(granted) : new KidsSurprise.GiftLine() {
+                        @Override
+                        public float[] numberCentre() {
+                            return new float[]{root.getWidth() * 0.15f, root.getHeight() * 0.3f};
+                        }
+
+                        @Override
+                        public void count() {
+                        }
+
+                        @Override
+                        public void done() {
+                        }
+                    };
+                }
+            });
+            // A carried-off tile takes the focus highlight with it: the glow goes while it is away.
+            kidsSurprise.setCarryListener((tile, away) -> {
+                if (!tile.hasFocus() && !tile.isFocused()) return;
+                glass.animate().cancel();
+                float to = away || !glassShown ? 0f : 1f;
+                if (animations && !reducedMotion) glass.animate().alpha(to).setDuration(160).start();
+                else glass.setAlpha(to);
+            });
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(backdropShuffle, new IntentFilter(Intent.ACTION_SCREEN_ON), Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(backdropShuffle, new IntentFilter(Intent.ACTION_SCREEN_ON));
+            }
+            root.setBackground(kidsBackdrop);
+            sky.setVisibility(View.GONE);
+            ambient.setVisibility(View.GONE);
+        } else {
+            parentsMagic = new ParentsMagic(root, () -> {
+                List<View> shown = new ArrayList<>();
+                android.graphics.Rect seen = new android.graphics.Rect();
+                for (int i = 0; grid != null && i < grid.getChildCount(); i++) {
+                    View tile = grid.getChildAt(i);
+                    if (tile.isShown() && tile.getGlobalVisibleRect(seen) && seen.height() > tile.getHeight() / 2) shown.add(tile);
+                }
+                return shown;
+            }, away -> {
+                // The focus highlight stays put while the tiles float: it goes and comes back with them.
+                glass.animate().cancel();
+                float to = away || !glassShown ? 0f : 1f;
+                if (animations && !reducedMotion) glass.animate().alpha(to).setDuration(160).start();
+                else glass.setAlpha(to);
+            });
+        }
         heroName = findViewById(R.id.heroName);
         hero = findViewById(R.id.hero);
         // The hero is now a group (name, and the cinematic lines): without this every fade of the default
@@ -560,6 +792,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             ((TextView) findViewById(R.id.date)).setTextColor(Color.WHITE);
             findViewById(R.id.clockDivider).setBackgroundColor(Color.WHITE);
         }
+        if (kids && !cfg.kidsGreeting.isEmpty()) showKidsHeader(cfg.kidsGreeting);
         if (getResources().getBoolean(R.bool.rtl_menu_bar)) {
             // Center Hebrew greetings over the numeric time, independent of a visible AM/PM label. The clock's row
             // is watched too: date_below_clock can move the whole row right under a wider date.
@@ -690,8 +923,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public void onChildViewDetachedFromWindow(@NonNull View v) {
             }
         });
-        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
-                singleRow, cfg.dockBandAll));
+        if (dockRow) {
+            // Kids mode: the dock band at 75% so the meadow or the aquarium shows a little through it.
+            dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, kids ? 75 : cfg.dockOpacity, cfg.dockGlass,
+                    cfg.dockEvenPadding, cfg.dockBand, singleRow, cfg.dockBandAll);
+            grid.addItemDecoration(dockDecoration);
+        }
+        appearance = kids ? "" : getString(R.string.appearance).trim();
+        latitude = getString(R.string.latitude);
+        longitude = getString(R.string.longitude);
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
         if (animations && !reducedMotion) {
@@ -708,6 +948,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // tvOS layout: push the dock row towards the bottom of the screen, leaving room for
         // rows_below_dock grid rows under it; the rest of the grid stays below until you press Down.
         int rowsBelowDock = cfg.rowsBelowDock;
+        // dock_gap (config.xml): extra room between the header and the dock, taken from the room under the last row.
+        int dockGap = Math.round(getResources().getInteger(R.integer.dock_gap) * density);
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int h = b - t;
             // Item height follows the tile size, which follows the columns and the rows that must fit (AppAdapter.tileWidthPx).
@@ -725,15 +967,39 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (MainActivity.this.dockRow && cfg.dockTitle && rowsBelowDock > 0) want = Math.max(want, (int) (AppAdapter.TITLE_ROOM_DP * density));
             // No dock to push down: the grid starts at the top, with room for the first row's zoom and glass.
             if (!MainActivity.this.dockRow) want = (int) (AppAdapter.TOP_ROOM_DP * density);
+            else want += dockGap;
             // A single row never shows the names under its tiles (the title above the row names the app), so the
             // 7dp gap and 22dp label item_app.xml keeps for them would only lift the row: sit it that much lower.
             if (singleRow && !cfg.alwaysShowNames) want += (int) (29 * density);
-            if (grid.getPaddingTop() != want) {
-                grid.setPadding(grid.getPaddingLeft(), want, grid.getPaddingRight(), grid.getPaddingBottom());
-                // A vertical grid parks the dock on the new padding line by scrolling (onTileFocused); a sideways
-                // row cannot scroll vertically, and the layout request made from inside this layout pass is
-                // dropped, so lay the row out again on the next frame. The glass and the title were placed for the
-                // old position, so fit them again once it has moved.
+            int side = grid.getPaddingLeft();
+            if (kids) {
+                // Kids mode: the few big tiles sit close together in the middle of the screen, not spread over
+                // the whole width at the bottom.
+                // Measured from the first tile: its card can be narrower than tileW, which only bounds it.
+                View first = grid.getLayoutManager().findViewByPosition(0);
+                View card = first != null ? first.findViewById(R.id.card) : null;
+                int width = card != null && card.getWidth() > 0 ? card.getWidth() : tileW;
+                int cell = Math.round(width * AppAdapter.FOCUS_SCALE + 48 * density);
+                side = Math.max(0, ((r - l) - COLUMNS * cell) / 2);
+                want = Math.max(0, (h - dockRow) / 2);
+            }
+            if (grid.getPaddingTop() != want || grid.getPaddingLeft() != side) {
+                int top = want, start = side;
+                // After this layout pass: a padding change inside it moved the rows down but left the columns put.
+                Runnable pad = () -> grid.setPadding(start, top, kids ? start : grid.getPaddingRight(), grid.getPaddingBottom());
+                if (kids) {
+                    grid.post(() -> {
+                        pad.run();
+                        // The tiles moved under the glass: put it back on the focused one once they are laid out.
+                        grid.post(() -> {
+                            int pos = Math.max(0, Math.min(lastFocused, adapter.appCount() - 1));
+                            RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
+                            View card = vh == null ? null : vh.itemView.findViewById(R.id.card);
+                            if (card != null && card.hasFocus()) onTileFocused(pos, card);
+                        });
+                    });
+                } else {
+                    pad.run();
                 if (singleRow) grid.post(() -> {
                     grid.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
                         @Override
@@ -747,6 +1013,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     });
                     grid.requestLayout();
                 });
+                }
             }
             // Cold start or column count > 4: the first focus can run before the grid has its final width or
             // padding, leaving the glass at the XML design size until a key is pressed.
@@ -866,7 +1133,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         btnLibraryTop.setVisibility(cfg.libraryButton && cfg.appLibrary ? View.VISIBLE : View.GONE);
         addTopBarApps(cfg.topBarApps, cfg.launchActions);
         iconOnlyButtons = cfg.iconOnlyButtons;
-        topMenu = cfg.topMenu;
+        clockPill = cfg.clockPill;
+        networkRow = !clockPill || cfg.showNetworkPill;
+        topMenu = cfg.topMenu || clockPill;
         wifiIconOnly = iconOnlyButtons && cfg.wifiLabelWidth <= 0;
         if (cfg.wifiStatusColor) {
             wifiPlainTint = btnWifi.getCompoundDrawableTintList();
@@ -876,7 +1145,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 wifiOfflineTint = getColorStateList(R.color.pill_icon_offline);
             }
         }
-        if (cfg.topMenu) {
+        if (topMenu) {
             // One gear: Inputs and Wi-Fi move into its dropdown. The Wi-Fi pill stays hidden but keeps its
             // label up to date, which the menu's Wi-Fi row shows.
             showInputsPill = false;
@@ -884,7 +1153,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             btnWifi.setVisibility(View.GONE);
             ((TextView) btnSettings).setText(R.string.settings);
             ((TextView) btnSettings).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_settings, 0, 0, 0);
-            if (!iconOnlyButtons) makeIconOnly((TextView) btnSettings);
+            if (!iconOnlyButtons && !clockPill) makeIconOnly((TextView) btnSettings);
             btnSettings.setOnClickListener(v -> showTopMenu());
             // The lone gear sits at the header's middle, not on its bottom line like the row of pills.
             LinearLayout topButtons = findViewById(R.id.topButtons);
@@ -894,7 +1163,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             topButtons.setLayoutParams(tlp);
             topButtons.setGravity(Gravity.CENTER_VERTICAL);
         }
-        if (iconOnlyButtons) {
+        if (clockPill) {
+            // The time takes the gear's place, top right; the big clock, greeting and date go (updateClockVisibility).
+            ((TextView) btnSettings).setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0);
+            btnSettings.setContentDescription(getString(R.string.settings));
+            LinearLayout topButtons = findViewById(R.id.topButtons);
+            RelativeLayout.LayoutParams tlp = (RelativeLayout.LayoutParams) topButtons.getLayoutParams();
+            tlp.removeRule(RelativeLayout.ALIGN_TOP);
+            tlp.removeRule(RelativeLayout.ALIGN_BOTTOM);
+            tlp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            topButtons.setLayoutParams(tlp);
+            timeFilter.addAction(Intent.ACTION_TIME_TICK);
+        }
+        // After the clock pill is set up: the light look restyles it.
+        if (!appearance.isEmpty()) applyAppearance(true);
+        if (kidsBackdrop != null && dockDecoration != null) dockDecoration.setKidsDay(!kidsBackdrop.isNightNow());
+        if (iconOnlyButtons && !clockPill) {
             if (cfg.wifiLabelWidth > 0) btnWifi.setMaxWidth(Math.round(cfg.wifiLabelWidth * density));
             else makeIconOnly(btnWifi);
             makeIconOnly((TextView) btnSettings);
@@ -910,6 +1194,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             showSettingsMenu();
             return true;
         });
+        if (kids) {
+            // The only button left in kids mode: the parents' way out, behind the PIN.
+            ((TextView) btnSettings).setText(R.string.kids_exit);
+            ((TextView) btnSettings).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_lock, 0, 0, 0);
+            btnSettings.setOnClickListener(v -> askKidsPin(this::leaveKidsMode));
+            btnSettings.setOnLongClickListener(v -> {
+                askKidsPin(this::leaveKidsMode);
+                return true;
+            });
+            if (kidsTimeConfig != null) addKidsSettingsPill(btnSettings);
+        }
 
         // Keep focus on the top bar at its ends and at the top: Android's focus finder would otherwise
         // jump to a tile far below when there is nothing in that direction.
@@ -983,6 +1278,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                     .build(), vpnCallback);
         }
+        watchHeadphones();
         // Not after recreate(): the launch intent survives it and would open the settings again.
         if (savedInstanceState == null && !openLauncherSettingsIfAsked(getIntent()) && !openLibraryIfAsked(getIntent())) {
             openInputsIfAsked(getIntent());
@@ -1069,11 +1365,37 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_WAKE, false)) turnScreenOn(true);
+        if (showPreview(intent)) return;
+        if (previewBackdrop(intent)) return;
+        if (previewAppearance(intent)) return;
+        Uri surprise = intent == null ? null : intent.getData();
+        if (surprise != null && Kids.SCHEME.equals(surprise.getScheme()) && "surprise".equals(surprise.getHost())) {
+            String name = surprise.getQueryParameter("name");
+            if (kidsSurprise != null) root.postDelayed(() -> kidsSurprise.playNow(name), 600);
+            else if (parentsMagic != null && ParentsMagic.isSpell(name)) root.postDelayed(() -> parentsMagic.play(name), 600);
+            return;
+        }
+        if (Kids.handle(this, intent)) {
+            if (Kids.on(this)) Kids.startVolume(this, Config.load(this));
+            recreate();
+            return;
+        }
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openLibraryIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
         if (gameDay != null && !stopped) gameDay.read();
+        // Home pressed in another app (parents' Home only): focus that app's tile, like the Apple TV does.
+        // Unknown app or no tile for it (HDMI, Settings): the first tile, as before.
+        String left = HomeKeyService.takeLeftApp();
+        int leftPos = backFromApp && !Kids.on(this) ? adapter.positionOfPackage(left) : -1;
+        if (leftPos >= 0 && leftPos < adapter.appCount()) {
+            lastFocused = leftPos;
+            lastFocusedKey = adapter.keyAt(leftPos);
+            tileRefresh.onHomeAgain();
+            return;
+        }
         grid.scrollToPosition(0);
         lastFocused = 0;
         lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
@@ -1105,7 +1427,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        backFromApp = false;
+        handler.removeCallbacks(pauseMagic);
         inFront = true;
+        front = new java.lang.ref.WeakReference<>(this);
+        HomeKeyService.homeInFront();
         // A festival that started or ended while Home was in the background: rebuild with or without it.
         if (festive != festival.active(LocalDate.now())) {
             recreate();
@@ -1119,6 +1445,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return;
         }
         restartIdleClock();
+        showKidsGreeting();   // kids mode: maybe the other way round this time
+        refreshKidsTime();
         promptsPaused = false;
         if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
         switch (tileRefresh.onResume(packagesChangedSinceRebuild())) {
@@ -1154,6 +1482,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (showStats) startStats();
         if (gameDay != null) gameDay.start();
         sky.update();
+        // Back from standby in the morning: day at once, not at the next minute tick.
+        if (kidsBackdrop != null && kidsBackdrop.refresh()) setKidsNight(kidsBackdrop.isNightNow());
+        // Kids mode: meadow or aquarium anew each time the kids come back to their Home.
+        if (kidsBackdrop != null) kidsBackdrop.shuffle();
+        if (!appearance.isEmpty()) applyAppearance(false);
+        if (kidsSurprise != null) {
+            kidsSurprise.start();
+            String asked = pendingSurprise;
+            pendingSurprise = null;
+            if (asked != null) root.postDelayed(() -> kidsSurprise.playNow(asked.isEmpty() ? null : asked), 1200);
+            int gift = pendingGift;
+            pendingGift = 0;
+            if (gift > 0) root.postDelayed(() -> timeGift(gift), 1400);
+        }
+        if (parentsMagic != null) parentsMagic.start();
+        if (parentsMagic != null && pendingSurprise != null) {
+            String asked = pendingSurprise;
+            pendingSurprise = null;
+            if (ParentsMagic.isSpell(asked)) root.postDelayed(() -> parentsMagic.play(asked), 1200);
+        }
         wallpaperPlayer.start();
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && lamp != null) {
@@ -1164,6 +1512,670 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 handler.postDelayed(this::playPetalShower, 450);
             }
         }
+    }
+
+    /**
+     * Kids mode with kids_greeting: the time moves small to the greeting's line, and the greeting takes the big
+     * clock's place (TextClock shows a quoted format as plain text), with no date beside it. Several greetings
+     * separated by "|" take turns at random each time Home comes up (showKidsGreeting).
+     */
+    private void showKidsHeader(String greetings) {
+        List<String> options = new ArrayList<>();
+        for (String g : greetings.split("\\|")) if (!g.trim().isEmpty()) options.add(g.trim());
+        kidsGreetings = options;
+        TextClock time = new TextClock(this);
+        time.setFormat12Hour("h:mm");
+        time.setFormat24Hour("HH:mm");
+        time.setLayoutParams(greeting.getLayoutParams());
+        time.setTextColor(greeting.getTextColors());
+        time.setTypeface(greeting.getTypeface());
+        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+        time.setLetterSpacing(0.08f);
+        time.setPadding(greeting.getPaddingLeft(), 0, 0, 0);
+        greeting.setVisibility(View.GONE);
+        ((ViewGroup) clockBlock).addView(time, 0);
+        TextClock big = findViewById(R.id.clock);
+        kidsHello = big;
+        showKidsGreeting();
+        big.setLetterSpacing(0f);
+        if (kidsTimeConfig != null) {
+            // Under the greeting: how much screen time is left (refreshKidsTime).
+            kidsLeft = new TextView(this);
+            kidsLeft.setTextColor(0xE6FFFFFF);
+            kidsLeft.setTypeface(greeting.getTypeface());
+            kidsLeft.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            kidsLeft.setPadding(greeting.getPaddingLeft(), Math.round(6 * density), 0, 0);
+            kidsLeft.setShadowLayer(8 * density, 0, 2 * density, 0x59000000);
+            ((ViewGroup) clockBlock).addView(kidsLeft);
+        }
+        ViewGroup row = (ViewGroup) big.getParent();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            if (row.getChildAt(i) != big) row.getChildAt(i).setVisibility(View.GONE);
+        }
+        // A little lower and with room between the lines, so the header doesn't look squeezed against the top edge.
+        time.setPadding(time.getPaddingLeft(), 0, 0, Math.round(6 * density));
+        ((View) clockBlock.getParent()).setTranslationY(32 * density);
+        // The pills stay in the top right corner, not on the lowered header's bottom line.
+        View pills = findViewById(R.id.topButtons);
+        RelativeLayout.LayoutParams plp = (RelativeLayout.LayoutParams) pills.getLayoutParams();
+        plp.removeRule(RelativeLayout.ALIGN_BOTTOM);
+        plp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        pills.setLayoutParams(plp);
+        pills.setTranslationY(-32 * density);
+        // A soft shadow keeps the white lines readable on the light daytime sky (KidsBackdrop).
+        for (TextView t : new TextView[]{time, big}) t.setShadowLayer(8 * density, 0, 2 * density, 0x59000000);
+    }
+
+    /** EXTRA_WAKE: Home turns the screen on as it comes up (Android 8.1 and later). */
+    private void turnScreenOn(boolean on) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(on);
+    }
+
+    // ---- kids_time (KidsTime) ---------------------------------------------------------------------
+
+    /**
+     * Screen time left under the greeting; out of time, the tiles go and a notice says why (HomeKeyService puts the
+     * TV to standby a minute later). Runs on resume and with the minute tick.
+     */
+    private void refreshKidsTime() {
+        if (kidsTimeConfig == null) return;
+        KidsTime t = KidsTime.load(this, kidsTimeConfig);
+        KidsTime.Moment m = KidsTime.Moment.of(System.currentTimeMillis());
+        KidsTime.Block block = t.block(m);
+        boolean preview = previewScene != null && System.currentTimeMillis() < previewUntil;
+        if (preview) block = previewScene == KidsStopArt.Scene.LOCKED ? KidsTime.Block.LOCKED
+                : previewScene == KidsStopArt.Scene.BREAK ? KidsTime.Block.PAUSE
+                : previewScene == KidsStopArt.Scene.EARLY ? KidsTime.Block.OUTSIDE : KidsTime.Block.DAY_USED;
+        if (kidsLeft != null) {
+            long left = t.leftMs(m);
+            int minutes = (int) ((left + 59_999L) / 60_000L);
+            if (giftShown >= 0) minutes = Math.min(minutes, giftShown);   // the stars count it up
+            kidsLeft.setText(block != KidsTime.Block.NONE ? ""
+                    : left == Long.MAX_VALUE ? getString(R.string.kids_time_unlimited)
+                    : getResources().getQuantityString(R.plurals.kids_time_left, minutes, minutes));
+            if (block == KidsTime.Block.NONE && idleOffAt > System.currentTimeMillis()) showIdleCountdown();
+        }
+        boolean stop = block != KidsTime.Block.NONE;
+        if (stop) {
+            if (kidsStopBox == null) {
+                // The picture with its countdown ring, the reason under it, the seconds small at the bottom.
+                kidsStopBox = new LinearLayout(this);
+                kidsStopBox.setOrientation(LinearLayout.VERTICAL);
+                kidsStopBox.setGravity(Gravity.CENTER_HORIZONTAL);
+                kidsStopArt = new KidsStopArt(this);
+                int art = Math.round(230 * density);
+                kidsStopBox.addView(kidsStopArt, new LinearLayout.LayoutParams(art, art));
+                kidsStop = new TextView(this);
+                kidsStop.setGravity(Gravity.CENTER);
+                kidsStop.setTextColor(0xFFFFFFFF);
+                kidsStop.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f);
+                kidsStop.setLineSpacing(6 * density, 1f);
+                kidsStop.setShadowLayer(10 * density, 0, 3 * density, 0x73000000);
+                kidsStop.setTypeface(greeting.getTypeface());
+                kidsStop.setPadding(0, Math.round(14 * density), 0, 0);
+                kidsStopBox.addView(kidsStop);
+                kidsStopCount = new TextView(this);
+                kidsStopCount.setGravity(Gravity.CENTER);
+                kidsStopCount.setTextColor(0xCCFFFFFF);
+                kidsStopCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+                kidsStopCount.setTypeface(greeting.getTypeface());
+                kidsStopCount.setPadding(0, Math.round(10 * density), 0, 0);
+                kidsStopBox.addView(kidsStopCount);
+                root.addView(kidsStopBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            }
+            String why;
+            KidsStopArt.Scene scene;
+            boolean evening = KidsBackdrop.isNight(m.minuteOfDay / 60);
+            if (block == KidsTime.Block.LOCKED) {
+                why = getString(R.string.kids_time_stop_locked);
+                scene = KidsStopArt.Scene.LOCKED;
+            } else if (block == KidsTime.Block.PAUSE) {
+                // Minutes, not a clock time: the kids can't read one yet.
+                int breakLeft = (int) Math.max(1, (t.pauseUntil - m.millis + 59_999L) / 60_000L);
+                why = getResources().getQuantityString(R.plurals.kids_time_stop_break, breakLeft, breakLeft);
+                scene = KidsStopArt.Scene.BREAK;
+            } else if (block == KidsTime.Block.DAY_USED) {
+                why = getString(R.string.kids_time_stop_day);
+                scene = evening ? KidsStopArt.Scene.SLEEP : KidsStopArt.Scene.DONE;
+            } else if (m.minuteOfDay < t.from) {
+                why = getString(R.string.kids_time_stop_early, KidsTime.clock(t.from));
+                scene = KidsStopArt.Scene.EARLY;
+            } else {
+                why = getString(R.string.kids_time_stop_late);
+                scene = KidsStopArt.Scene.SLEEP;
+            }
+            if (preview) {
+                scene = previewScene;
+                if (scene == KidsStopArt.Scene.EARLY) why = getString(R.string.kids_time_stop_early, KidsTime.clock(t.from));
+                if (scene == KidsStopArt.Scene.BREAK) why = getResources().getQuantityString(R.plurals.kids_time_stop_break, 30, 30);
+            }
+            kidsStopArt.show(scene, t.from);
+            kidsStop.setText(why);
+            kidsStopBox.setVisibility(View.VISIBLE);
+            if (preview) {
+                kidsStopCount.setText(getResources().getQuantityString(R.plurals.kids_time_stop_countdown, 36, 36));
+                kidsStopArt.setCountdown(0.6f);
+            } else {
+                showStandbyCountdown();
+                HomeKeyService.tickNow();
+            }
+            // The notice alone in the middle: no greeting over it.
+            if (kidsHello != null) kidsHello.setVisibility(View.INVISIBLE);
+            if (grid.getVisibility() == View.VISIBLE) {
+                grid.setVisibility(View.INVISIBLE);
+                hideGlass();
+                // The glass follows the focused tile; with the tiles gone it must not linger where one was.
+                glass.animate().cancel();
+                glass.setAlpha(0f);
+                glassShown = false;
+                View parents = findViewById(R.id.btnSettings);
+                parents.post(parents::requestFocus);
+            }
+        } else {
+            if (kidsStopBox != null && kidsStopBox.getVisibility() == View.VISIBLE) HomeKeyService.tickNow();   // cancels the standby
+            if (kidsStopBox != null) kidsStopBox.setVisibility(View.GONE);
+            handler.removeCallbacks(standbyCountdown);
+            if (kidsHello != null) kidsHello.setVisibility(View.VISIBLE);
+            if (grid.getVisibility() != View.VISIBLE) {
+                grid.setVisibility(View.VISIBLE);
+                grid.post(() -> focusTile(0));
+            }
+        }
+    }
+
+    /**
+     * Kids mode's second pill, left of "Parents": the screen-time settings, behind the same PIN. Same look as the
+     * other top pills; Left and Right move between the two, Down goes back to the tiles.
+     */
+    private void addKidsSettingsPill(View parents) {
+        TextView pill = new TextView(this, null, 0, R.style.TopButton);
+        pill.setId(View.generateViewId());
+        pill.setText(R.string.kids_parents_settings_pill);
+        pill.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_settings, 0, 0, 0);
+        pill.setFocusable(true);
+        pill.setOnClickListener(v -> askKidsPin(this::showKidsSettings));
+        ViewGroup row = (ViewGroup) parents.getParent();
+        row.addView(pill, row.indexOfChild(parents), new LinearLayout.LayoutParams(parents.getLayoutParams()));
+        View.OnKeyListener keys = (v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (grid.getVisibility() == View.VISIBLE) focusTile(lastFocused % COLUMNS);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (v == parents) pill.requestFocus();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (v == pill) parents.requestFocus();
+                return true;
+            }
+            return false;
+        };
+        pill.setOnKeyListener(keys);
+        // After onCreate, which gives every top pill its own key listener further down.
+        parents.post(() -> parents.setOnKeyListener(keys));
+    }
+
+    private final Runnable standbyCountdown = this::showStandbyCountdown;
+
+    /**
+     * kids_idle_off's last seconds, in the screen time line under the greeting, where they fit the kids' Home better
+     * than HomeKeyService's notice over it. A Home behind the screensaver shows it as it comes back (refreshKidsTime).
+     * False only for a kids' Home without that line (no kids_time): the service shows its own notice then.
+     */
+    static boolean showIdleOff(long at) {
+        MainActivity home = front.get();
+        if (home != null && home.kidsLeft == null) return false;
+        idleOffAt = at;
+        if (home != null) home.showIdleCountdown();
+        return true;
+    }
+
+    /** The count stopped (an app, the screen off): the line shows the screen time again. */
+    static void cancelIdleOff() {
+        if (idleOffAt == 0) return;
+        idleOffAt = 0;
+        MainActivity home = front.get();
+        if (home != null) home.refreshKidsTime();
+    }
+
+    private final Runnable idleCountdown = this::showIdleCountdown;
+
+    private void showIdleCountdown() {
+        handler.removeCallbacks(idleCountdown);
+        long left = idleOffAt - System.currentTimeMillis();
+        if (kidsLeft == null || idleOffAt == 0) return;
+        if (left <= 0) {
+            // Standby didn't come after all (the parents' menu, say): back to the screen time.
+            idleOffAt = 0;
+            refreshKidsTime();
+            return;
+        }
+        int seconds = (int) ((left + 999) / 1000);
+        kidsLeft.setText(getResources().getQuantityString(R.plurals.kids_idle_off_countdown, seconds, seconds));
+        handler.postDelayed(idleCountdown, 1000L);
+    }
+
+    /** "The TV switches off in 42 seconds", once a second, to the time HomeKeyService set (KidsTime.SLEEP_AT). */
+    private void showStandbyCountdown() {
+        handler.removeCallbacks(standbyCountdown);
+        if (kidsStopBox == null || kidsStopBox.getVisibility() != View.VISIBLE) return;
+        long at = getSharedPreferences(KidsTime.PREFS, MODE_PRIVATE).getLong(KidsTime.SLEEP_AT, 0);
+        long left = at - System.currentTimeMillis();
+        if (left > 0 && left <= KidsTime.STANDBY_MS + 10_000L) {
+            int seconds = (int) ((left + 999) / 1000);
+            kidsStopCount.setText(getResources().getQuantityString(R.plurals.kids_time_stop_countdown, seconds, seconds));
+            kidsStopArt.setCountdown(Math.min(1f, left / (float) KidsTime.STANDBY_MS));
+        } else {
+            kidsStopCount.setText(R.string.kids_time_stop_standby);
+            kidsStopArt.setCountdown(-1f);
+        }
+        if (!isFinishing()) handler.postDelayed(standbyCountdown, 1000L);
+    }
+
+    /** tvhome://preview?scene=break|done|sleep|early|locked: that out-of-time picture for 15 s, nothing stopped. */
+    private KidsStopArt.Scene previewScene;
+    private long previewUntil;
+
+    /** Day or night in kids mode: the unicorn tile and the dock band follow the backdrop. */
+    private void setKidsNight(boolean night) {
+        adapter.setNight(night);
+        if (dockDecoration != null) {
+            dockDecoration.setKidsDay(!night);
+            grid.invalidateItemDecorations();
+        }
+    }
+
+    /** tvhome://backdrop?scene=meadow|sea&amp;night=0|1: that kids' scene (and unicorn tile) for 20 s, then the real one. */
+    private boolean previewBackdrop(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !Kids.SCHEME.equals(data.getScheme()) || !"backdrop".equals(data.getHost())) return false;
+        if (kidsBackdrop == null) return true;
+        boolean night = "1".equals(data.getQueryParameter("night"));
+        kidsBackdrop.preview("sea".equals(data.getQueryParameter("scene")), night, 20_000L);
+        setKidsNight(night);
+        handler.postDelayed(() -> {
+            if (kidsBackdrop != null && kidsBackdrop.refresh()) setKidsNight(kidsBackdrop.isNightNow());
+        }, 20_500L);
+        return true;
+    }
+
+    private boolean showPreview(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !Kids.SCHEME.equals(data.getScheme()) || !"preview".equals(data.getHost())) return false;
+        if (kidsTimeConfig == null) return true;
+        try {
+            previewScene = KidsStopArt.Scene.valueOf(String.valueOf(data.getQueryParameter("scene")).toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException unknown) {
+            return true;
+        }
+        previewUntil = System.currentTimeMillis() + 15_000L;
+        refreshKidsTime();
+        handler.postDelayed(this::refreshKidsTime, 15_100L);
+        return true;
+    }
+
+    /** The parents' dialogs open now; while any is, the out-of-time standby waits (HomeKeyService.holdStandby). */
+    private int parentsOpen;
+
+    private void holdStandbyWhileOpen(AlertDialog dialog) {
+        if (parentsOpen++ == 0) HomeKeyService.holdStandby(true);
+        dialog.setOnDismissListener(d -> {
+            if (--parentsOpen == 0) HomeKeyService.holdStandby(false);
+        });
+    }
+
+    /** The parents' pill, behind the PIN: straight back to the normal Home. */
+    private void leaveKidsMode() {
+        Kids.set(this, false);
+        recreate();
+    }
+
+    /**
+     * Kids mode's settings pill, behind the PIN: an overview with how much is left today on top, and the things
+     * parents do, each a short submenu that comes back here.
+     */
+    private void showKidsSettings() {
+        if (kidsTimeConfig == null) {
+            leaveKidsMode();
+            return;
+        }
+        KidsTime t = KidsTime.load(this, kidsTimeConfig);
+        String more = "  \u203A";
+        CharSequence[] items = {getString(R.string.kids_settings_today) + more,
+                getString(t.locked ? R.string.kids_parents_unlock : R.string.kids_parents_lock),
+                getString(R.string.kids_settings_limits) + more, getString(R.string.kids_settings_times) + more,
+                getString(R.string.kids_settings_off) + more, getString(R.string.kids_pin_change)};
+        AlertDialog menu = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setCustomTitle(settingsTitle(getString(R.string.kids_parents_settings_pill), kidsStatus(t)))
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            showKidsToday();
+                            break;
+                        case 1: {
+                            KidsTime now = KidsTime.load(this, kidsTimeConfig);
+                            now.locked = !now.locked;
+                            now.save(this);
+                            Toast.makeText(this, items[1], Toast.LENGTH_SHORT).show();
+                            refreshKidsTime();
+                            showKidsSettings();
+                            break;
+                        }
+                        case 2:
+                            showKidsNumbers(R.string.kids_settings_limits, new int[]{0, 1, 2, 3, 6});
+                            break;
+                        case 3:
+                            showKidsNumbers(R.string.kids_settings_times, new int[]{4, 5, 8, 9});
+                            break;
+                        case 4:
+                            showKidsNumbers(R.string.kids_settings_off, new int[]{7});
+                            break;
+                        default:
+                            askNewPin();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        holdStandbyWhileOpen(menu);
+        menu.show();
+    }
+
+    /** How the kids stand right now, for the top of the settings. */
+    private String kidsStatus(KidsTime t) {
+        KidsTime.Moment m = KidsTime.Moment.of(System.currentTimeMillis());
+        KidsTime.Block block = t.block(m);
+        if (block == KidsTime.Block.LOCKED) return getString(R.string.kids_time_stop_locked);
+        if (block == KidsTime.Block.PAUSE) return getString(R.string.kids_settings_paused);
+        if (block == KidsTime.Block.OUTSIDE) return getString(R.string.kids_time_stop_late);
+        long day = t.dayLeftMs(m);
+        if (day == Long.MAX_VALUE) return getString(R.string.kids_time_unlimited);
+        int dayMin = (int) ((day + 59_999) / 60_000);
+        String text = getResources().getQuantityString(R.plurals.kids_settings_left, dayMin, dayMin);
+        long pause = Math.min(t.sessionLeftMs(m), t.askedPauseLeftMs(m));
+        if (pause < day && pause != Long.MAX_VALUE && t.pause > 0) {
+            int pauseMin = (int) ((pause + 59_999) / 60_000);
+            text += " \u00B7 " + getResources().getQuantityString(R.plurals.kids_settings_break_in, pauseMin, pauseMin);
+        }
+        return text;
+    }
+
+    private View settingsTitle(String title, String status) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(24 * density);
+        box.setPadding(pad, Math.round(20 * density), pad, Math.round(8 * density));
+        TextView head = new TextView(this);
+        head.setText(title);
+        head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        head.setTextColor(0xFFFFFFFF);
+        box.addView(head);
+        if (status != null) {
+            TextView sub = new TextView(this);
+            sub.setText(status);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            sub.setTextColor(0xFFA8ADB7);
+            box.addView(sub);
+        }
+        return box;
+    }
+
+    /** Today: more time, no limit, end the break, start over; then back to the overview. */
+    private void showKidsToday() {
+        KidsTime t = KidsTime.load(this, kidsTimeConfig);
+        CharSequence[] items = {getString(R.string.kids_parents_add, 15), getString(R.string.kids_parents_add, 30),
+                getString(R.string.kids_parents_unlimited), getString(R.string.kids_parents_end_break),
+                getString(R.string.kids_parents_reset)};
+        AlertDialog menu = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setCustomTitle(settingsTitle(getString(R.string.kids_settings_today), kidsStatus(t)))
+                .setItems(items, (d, which) -> {
+                    KidsTime now = KidsTime.load(this, kidsTimeConfig);
+                    KidsTime.Moment m = KidsTime.Moment.of(System.currentTimeMillis());
+                    if (which == 0) now.add(m, 15);
+                    else if (which == 1) now.add(m, 30);
+                    else if (which == 2) now.unlimitedToday(m);
+                    else if (which == 3) now.endPause(m);
+                    else now.resetToday(m);
+                    now.save(this);
+                    Toast.makeText(this, items[which], Toast.LENGTH_SHORT).show();
+                    refreshKidsTime();
+                    showKidsSettings();
+                })
+                .setNegativeButton(android.R.string.cancel, (d, which) -> showKidsSettings())
+                .create();
+        holdStandbyWhileOpen(menu);
+        menu.show();
+    }
+
+    /** Some of the limits (rows of all ten below), each with - and + for the D-pad; back to the overview after. */
+    private void showKidsNumbers(int title, int[] rows) {
+        KidsTime t = KidsTime.load(this, kidsTimeConfig);
+        int[] labels = {R.string.kids_time_set_weekday, R.string.kids_time_set_weekend, R.string.kids_time_set_session,
+                R.string.kids_time_set_break, R.string.kids_time_set_from, R.string.kids_time_set_until,
+                R.string.kids_time_set_warn, R.string.kids_time_set_idle_off, R.string.kids_time_set_parents_from,
+                R.string.kids_time_set_parents_until};
+        int[] values = {t.weekday, t.weekend, t.session, t.pause, t.from, t.until, t.warn, t.idleOff, t.parentsFrom,
+                t.parentsUntil};
+        int[] steps = {5, 5, 1, 5, 15, 15, 1, 1, 15, 15};
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(24 * density);
+        list.setPadding(pad, 0, pad, 0);
+        for (int row : rows) {
+            boolean time = row == 4 || row == 5 || row >= 8;
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(this);
+            label.setText(labels[row]);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+            line.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView value = new TextView(this);
+            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+            value.setGravity(Gravity.CENTER);
+            value.setMinWidth(Math.round(90 * density));
+            Runnable show = () -> value.setText(time ? KidsTime.clock(values[row]) : String.valueOf(values[row]));
+            show.run();
+            for (int sign : new int[]{-1, 1}) {
+                Button b = new Button(this);
+                b.setText(sign < 0 ? "\u2212" : "+");
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+                b.setOnClickListener(v -> {
+                    int max = time ? 24 * 60 : maxMinutes(row);
+                    values[row] = Math.max(0, Math.min(max, values[row] + sign * steps[row]));
+                    show.run();
+                });
+                line.addView(b);
+                if (sign < 0) line.addView(value);
+            }
+            list.addView(line);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        AlertDialog settings = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title)
+                .setView(scroll)
+                .setPositiveButton(R.string.kids_time_save, (d, which) -> {
+                    // Only the rows shown: Home Assistant may have changed the others meanwhile.
+                    KidsTime now = KidsTime.load(this, kidsTimeConfig);
+                    for (int row : rows) {
+                        int v = values[row];
+                        switch (row) {
+                            case 0: now.weekday = v; break;
+                            case 1: now.weekend = v; break;
+                            case 2: now.session = v; break;
+                            case 3: now.pause = v; break;
+                            case 4: now.from = v; break;
+                            case 5: now.until = v; break;
+                            case 6: now.warn = v; break;
+                            case 7: now.idleOff = v; break;
+                            case 8: now.parentsFrom = v; break;
+                            default: now.parentsUntil = v;
+                        }
+                    }
+                    now.save(this);
+                    refreshKidsTime();
+                    showKidsSettings();
+                })
+                .setNegativeButton(android.R.string.cancel, (d, which) -> showKidsSettings())
+                .create();
+        holdStandbyWhileOpen(settings);
+        settings.show();
+    }
+
+    /** Upper bound per settings row: minutes in a day, an hour for the notice and for switching off. */
+    private static int maxMinutes(int row) {
+        return row >= 6 ? 60 : 24 * 60;
+    }
+
+    /** One of the kids_greeting variants, picked at random, where the big clock was. */
+    private void showKidsGreeting() {
+        if (kidsHello == null || kidsGreetings.isEmpty()) return;
+        String hello = kidsGreetings.get(new Random().nextInt(kidsGreetings.size()));
+        String quoted = "'" + hello.replace("'", "''") + "'";
+        kidsHello.setFormat12Hour(quoted);
+        kidsHello.setFormat24Hour(quoted);
+    }
+
+    /**
+     * The parents' button in kids mode: the right PIN (or none set) switches back to the normal Home. A keypad of
+     * its own, for the D-pad: the TV may hand text fields to a phone's keyboard instead of showing one.
+     */
+    /** A new PIN, typed on the D-pad keypad (or the remote's digits) and shown as typed, so the parents see it. */
+    private void askNewPin() {
+        StringBuilder typed = new StringBuilder();
+        TextView digits = new TextView(this);
+        digits.setTextSize(28f);
+        digits.setGravity(Gravity.CENTER);
+        digits.setMinHeight((int) (48 * density));
+        LinearLayout pad = new LinearLayout(this);
+        pad.setOrientation(LinearLayout.VERTICAL);
+        pad.setGravity(Gravity.CENTER_HORIZONTAL);
+        int gap = (int) (24 * density);
+        pad.setPadding(gap, 0, gap, gap / 2);
+        pad.addView(digits);
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.kids_pin_hint)
+                .setView(pad)
+                .setPositiveButton(R.string.kids_time_save, (d, which) -> {
+                    Kids.setPinOnTv(this, typed.toString());
+                    HomeKeyService.tickNow();
+                    Toast.makeText(this, R.string.kids_pin_changed, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        Runnable show = () -> {
+            digits.setText(typed);
+            Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (save != null) save.setEnabled(typed.length() >= 4);
+        };
+        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "\u232B", "0"};
+        LinearLayout row = null;
+        for (int i = 0; i < keys.length; i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER);
+                pad.addView(row);
+            }
+            String key = keys[i];
+            Button button = new Button(this);
+            button.setText(key);
+            button.setTextSize(22f);
+            button.setMinWidth((int) (72 * density));
+            button.setOnClickListener(v -> {
+                if (key.equals("\u232B")) {
+                    if (typed.length() > 0) typed.setLength(typed.length() - 1);
+                } else if (typed.length() < 8) {
+                    typed.append(key);
+                }
+                show.run();
+            });
+            row.addView(button);
+        }
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode < KeyEvent.KEYCODE_0 || keyCode > KeyEvent.KEYCODE_9) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP && typed.length() < 8) {
+                typed.append((char) ('0' + keyCode - KeyEvent.KEYCODE_0));
+                show.run();
+            }
+            return true;
+        });
+        holdStandbyWhileOpen(dialog);
+        dialog.show();
+        show.run();
+    }
+
+    private void askKidsPin(Runnable next) {
+        // Read now, not at onCreate: Home Assistant may have changed it since (tvhome://time?pin=…).
+        String kidsPin = Config.load(this).kidsPin;
+        if (kidsPin.isEmpty()) {
+            next.run();
+            return;
+        }
+        StringBuilder typed = new StringBuilder();
+        TextView dots = new TextView(this);
+        dots.setTextSize(28f);
+        dots.setGravity(Gravity.CENTER);
+        dots.setMinHeight((int) (48 * density));
+        LinearLayout pad = new LinearLayout(this);
+        pad.setOrientation(LinearLayout.VERTICAL);
+        pad.setGravity(Gravity.CENTER_HORIZONTAL);
+        int gap = (int) (24 * density);
+        pad.setPadding(gap, 0, gap, gap / 2);
+        pad.addView(dots);
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.kids_exit)
+                .setView(pad)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        Runnable check = () -> {
+            dots.setText("\u2022".repeat(typed.length()));
+            if (typed.length() < kidsPin.length()) return;
+            if (kidsPin.contentEquals(typed)) {
+                dialog.dismiss();
+                next.run();
+            } else {
+                typed.setLength(0);
+                dots.setText("");
+                Toast.makeText(this, R.string.kids_wrong_pin, Toast.LENGTH_SHORT).show();
+            }
+        };
+        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "\u232B", "0"};
+        LinearLayout row = null;
+        for (int i = 0; i < keys.length; i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER);
+                pad.addView(row);
+            }
+            String key = keys[i];
+            Button button = new Button(this);
+            button.setText(key);
+            button.setTextSize(22f);
+            button.setMinWidth((int) (72 * density));
+            button.setOnClickListener(v -> {
+                if (key.equals("\u232B")) {
+                    if (typed.length() > 0) typed.setLength(typed.length() - 1);
+                } else {
+                    typed.append(key);
+                }
+                check.run();
+            });
+            row.addView(button);
+        }
+        // A remote with number keys can type the PIN straight away.
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode < KeyEvent.KEYCODE_0 || keyCode > KeyEvent.KEYCODE_9) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                typed.append((char) ('0' + keyCode - KeyEvent.KEYCODE_0));
+                check.run();
+            }
+            return true;
+        });
+        holdStandbyWhileOpen(dialog);
+        dialog.show();
     }
 
     /** Launcher settings' change count (Config.SETTINGS_REVISION_KEY); onResume rebuilds Home when it moved. */
@@ -1321,8 +2333,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onPause() {
         super.onPause();
-        resumed = false;
         inFront = false;
+        front.clear();
+        if (kidsSurprise != null) kidsSurprise.stop();
+        // A link from HA (tvhome://time…) pauses Home for a blink only: a spell stops once Home is really left.
+        handler.removeCallbacks(pauseMagic);
+        handler.postDelayed(pauseMagic, 1500);
+        handler.removeCallbacks(standbyCountdown);
+        handler.removeCallbacks(idleCountdown);
+        turnScreenOn(false);   // EXTRA_WAKE is for that one start, not every later return to Home
+        resumed = false;
         // No UP reaches a paused Home, so a vendor-key hold it saw go down would still open its app later.
         // Only Home's own share is dropped: a key service that saw the same DOWN keeps its hold.
         RemoteKeys.release(this);
@@ -1356,6 +2376,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         clockRefresh.stop();
         handler.removeCallbacks(clockCheck);
         stopped = true;
+        backFromApp = true;
         tileRefresh.onStop();
         // With a key helper on, the process stays in the foreground: Android sends RUNNING_LOW once, often while
         // Home is still in front (which keeps everything), and calls onTrimMemory again only when the level
@@ -1410,11 +2431,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onDestroy();
         ViewTreeObserver tree = getWindow().getDecorView().getViewTreeObserver();
         if (tree.isAlive()) tree.removeOnGlobalFocusChangeListener(glassFocusListener);
+        if (parentsOpen > 0) HomeKeyService.holdStandby(false);
+        parentsOpen = 0;
         RemoteKeys.release(this);
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
+        if (kidsBackdrop != null) unregisterReceiver(backdropShuffle);
         wallpaperPlayer.close();
         ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);   // as registered
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -1423,6 +2447,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             cm.unregisterNetworkCallback(networkCallback);
             cm.unregisterNetworkCallback(vpnCallback);
         }
+        if (headphones != null) headphones.release();
     }
 
     /**
@@ -1432,9 +2457,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * nothing even on Home.
      */
     private boolean handleSettingsKey(KeyEvent event) {
+        if (kids && Kids.blocksKey(event.getKeyCode())) return true;
         for (int code : settingsKeycodes) {
             if (event.getKeyCode() != code) continue;
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+            if (!kids && event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
                 Intent settings = settingsKeyPanel ? new Intent(this, QuickSettingsActivity.class)
                         : systemIntent(Settings.ACTION_SETTINGS);
                 // settings_key_clear_task, as in HomeKeyService: Back from Settings goes Home, not to a vendor page.
@@ -1462,6 +2488,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     public boolean dispatchKeyEvent(KeyEvent event) {
         // A real key, not onUserInteraction: that also runs when the firmware starts Live TV over Home at power-on.
         if (event.getAction() == KeyEvent.ACTION_DOWN) HomeKeyService.keyOnHome();
+        if (kidsSurprise != null && event.getAction() == KeyEvent.ACTION_DOWN) kidsSurprise.poke();
+        if (parentsMagic != null && event.getAction() == KeyEvent.ACTION_DOWN) parentsMagic.poke();
+        if (parentsMagic != null && parentsMagic.onKey(event)) return true;
         if (homeIgnoreChannelKeys && RemoteKeys.isChannelKey(event.getKeyCode())) return true;
         // Vendor keys (TCL Netflix button, 4062) never reach the key services, only the focused window, so their
         // "hold:" entries run here too or nowhere. Only while resumed: onPause releases Home's holds, and a DOWN
@@ -1840,6 +2869,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     public void onTileFocused(int position, View card) {
         lastFocused = position;
         lastFocusedKey = adapter.keyAt(position);
+        // Kids mode's out-of-time notice hides the tiles: no glass over where one was (late focus or relayout).
+        if (grid.getVisibility() != View.VISIBLE) return;
         // Focus restored before the first layout (cold start): the tile has no size yet, and the glass
         // would be sized to 2*pad. Run again once the tile is laid out.
         if (card.getWidth() == 0) {
@@ -1991,7 +3022,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 hero.setTranslationX(12 * density);
                 hero.animate().alpha(1f).translationX(0f).setDuration(200).start();
             }).start();
-            if (ambientGlow && advancedEffects) {
+            // glow_style wide fills most of the screen: a dip to the bare gradient between two apps flashes, so the
+            // colour always blends from one app's to the next.
+            if (ambientGlow && (advancedEffects || Config.GLOW_WIDE.equals(glowStyle))) {
                 transitionAmbient(color);
             } else if (ambientGlow && color != ambientColor && glowSnap) {
                 ambient.animate().cancel();
@@ -2152,6 +3185,140 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * over the screen is one texture. It is painted once in white and tinted with the app's colour,
      * so changing apps neither repaints it on the CPU (about 11 ms) nor uploads it again.
      */
+    /** tvhome://appearance?mode=dark|light: that look for a minute, then the one the sun asks for. */
+    private String appearancePreview;
+    private long appearancePreviewUntil;
+
+    private boolean previewAppearance(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !Kids.SCHEME.equals(data.getScheme()) || !"appearance".equals(data.getHost())) return false;
+        if (appearance.isEmpty()) return true;
+        appearancePreview = "light".equals(data.getQueryParameter("mode")) ? "light" : "dark";
+        appearancePreviewUntil = System.currentTimeMillis() + 60_000L;
+        applyAppearance(false);
+        handler.postDelayed(() -> applyAppearance(false), 60_500L);
+        return true;
+    }
+
+    /**
+     * The menu's light/dark row: the other look until the sun would change it anyway (sunrise, or half an hour after
+     * sunset), then "auto" again. Kept across restarts.
+     */
+    private void toggleAppearance() {
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalTime now = java.time.LocalTime.now();
+        int minute = now.getHour() * 60 + now.getMinute();
+        int[] sun = WallpaperMood.sun(today, latitude, longitude, zone);
+        java.time.ZonedDateTime next;
+        if (minute < sun[0]) next = today.atStartOfDay(zone).plusMinutes(sun[0]);
+        else if (minute < sun[1] + 30) next = today.atStartOfDay(zone).plusMinutes(sun[1] + 30);
+        else next = today.plusDays(1).atStartOfDay(zone).plusMinutes(WallpaperMood.sun(today.plusDays(1), latitude, longitude, zone)[0]);
+        getSharedPreferences(APPEARANCE_PREFS, MODE_PRIVATE).edit()
+                .putString("manual", lightLook ? "dark" : "light").putLong("until", next.toInstant().toEpochMilli()).apply();
+        applyAppearance(false);
+    }
+
+    private static final String APPEARANCE_PREFS = "appearance";
+
+    /** Light from sunrise until half an hour after sunset, as the wallpaper moods count the evening. */
+    private boolean daytime() {
+        java.time.LocalTime now = java.time.LocalTime.now();
+        int[] sun = WallpaperMood.sun(java.time.LocalDate.now(), latitude, longitude, java.time.ZoneId.systemDefault());
+        int minute = now.getHour() * 60 + now.getMinute();
+        return minute >= sun[0] && minute < sun[1] + 30;
+    }
+
+    /** appearance: the gradient, the clock pill and the dock band for light or dark; force sets it up the first time. */
+    private void applyAppearance(boolean force) {
+        android.content.SharedPreferences manual = getSharedPreferences(APPEARANCE_PREFS, MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        boolean light = now < appearancePreviewUntil ? "light".equals(appearancePreview)
+                : now < manual.getLong("until", 0) ? "light".equals(manual.getString("manual", ""))
+                : "light".equals(appearance) || "auto".equals(appearance) && daytime();
+        if (!force && light == lightLook) return;
+        lightLook = light;
+        showDither();
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, light
+                ? new int[]{0xFFEEF1F8, 0xFFDFE5F3, 0xFFCFD8EE}
+                : new int[]{0xFF252A36, 0xFF1C202A, 0xFF14171F}));
+        TextView clock = findViewById(R.id.btnSettings);
+        if (clockPill && clock != null) {
+            if (clockLook == null) {
+                clockLook = clock.getBackground();
+                clockInk = clock.getTextColors();
+            }
+            if (light) {
+                GradientDrawable pill = new GradientDrawable();
+                pill.setColor(0x8CFFFFFF);
+                pill.setStroke(Math.max(1, Math.round(density)), 0xE6FFFFFF);
+                pill.setCornerRadius(999 * density);
+                android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                GradientDrawable focused = new GradientDrawable();
+                focused.setColor(0xFFFFFFFF);
+                focused.setCornerRadius(999 * density);
+                states.addState(new int[]{android.R.attr.state_focused}, focused);
+                states.addState(new int[]{}, pill);
+                clock.setBackground(states);
+                clock.setTextColor(0xFF1D2330);
+            } else {
+                // Drawn like the dock's band: a dark glass at 35 % (mostly see-through) with a black rim; white when focused.
+                GradientDrawable pill = new GradientDrawable();
+                pill.setColor(0x590E1017);
+                pill.setStroke(Math.max(1, Math.round(density)), 0xFF000000);
+                pill.setCornerRadius(999 * density);
+                // Focused: the same see-through glass, its rim a thicker light grey ring instead of a white slab.
+                GradientDrawable focused = new GradientDrawable();
+                focused.setColor(0x590E1017);
+                focused.setStroke(Math.max(2, Math.round(1.5f * density)), 0xFFC4C8D0);
+                focused.setCornerRadius(999 * density);
+                android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                states.addState(new int[]{android.R.attr.state_focused}, focused);
+                states.addState(new int[]{}, pill);
+                clock.setBackground(states);
+                // A soft neutral grey instead of white on the dark slate; white inside the ring when focused.
+                clock.setTextColor(new android.content.res.ColorStateList(
+                        new int[][]{{android.R.attr.state_focused}, {}}, new int[]{0xFFFFFFFF, 0xFFA8ADB7}));
+            }
+            // The headphones take the time's colour.
+            showClockVpn(clockVpnUp);
+        }
+        if (dockDecoration != null) {
+            dockDecoration.setLight(light);
+            if (adapter != null) adapter.setDarkPills(!light);
+            grid.invalidateItemDecorations();
+        }
+        // The glow's mask is a little stronger on the light gradient, where the same colour shows less.
+        if (Config.GLOW_WIDE.equals(glowStyle) && ambient.getBackground() != null) {
+            int color = ambientColor;
+            ambient.setBackground(null);
+            setAmbient(color);
+        }
+    }
+
+    /**
+     * The dark gradient has about 17 grey steps over the screen height and the glow only a few dozen, so both show
+     * bands. A 128 px tile of noise, a level or two either way, drawn 1:1 over them hides the steps (dithering).
+     */
+    private void showDither() {
+        View dither = findViewById(R.id.dither);
+        if (dither == null || dither.getBackground() != null) return;
+        int n = 128;
+        int[] px = new int[n * n];
+        java.util.Random random = new java.util.Random(7);
+        for (int i = 0; i < px.length; i++) {
+            // White lifts a dark pixel more than black darkens it, so black gets the larger alpha.
+            px[i] = random.nextBoolean() ? random.nextInt(4) << 24 | 0xFFFFFF : random.nextInt(11) << 24;
+        }
+        Bitmap bmp = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888);
+        BitmapDrawable noise = new BitmapDrawable(getResources(), bmp);
+        noise.setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        noise.setFilterBitmap(false);
+        noise.setTargetDensity(bmp.getDensity());
+        dither.setBackground(noise);
+        dither.setVisibility(View.VISIBLE);
+    }
+
     private void setAmbient(int color) {
         if (color == ambientColor && ambient.getBackground() != null) return;
         ambientColor = color;
@@ -2171,6 +3338,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         new int[]{0xA6FFFFFF, 0x47FFFFFF, 0x00FFFFFF},
                         new float[]{0f, 0.5f, 1f},
                         Shader.TileMode.CLAMP));
+            } else if (Config.GLOW_WIDE.equals(glowStyle)) {
+                // Where an Apple TV shows its Top Shelf pictures: the app's colour over the upper screen, a band behind the
+                // dock and a faint wash over everything.
+                int k = lightLook ? 0x80 : 0x48;
+                paint.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{(lightLook ? 0x30 : 0x12) << 24 | 0xFFFFFF, (lightLook ? 0x10 : 0x05) << 24 | 0xFFFFFF,
+                                (lightLook ? 0x22 : 0x0C) << 24 | 0xFFFFFF},
+                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, paint);
+                // One broad, even cloud over the upper screen (no hot spots), and a soft band behind the dock. The band is
+                // low and tall, so the light falls off evenly towards the dock: a narrow band left a darker trough just
+                // above the dock, which showed as a stripe.
+                float[][] clouds = {{0.50f, 0.26f, 0.80f, 0.58f, k},
+                        {0.50f, 0.85f, 0.55f, 0.40f, lightLook ? 0x44 : 0x22}};
+                for (float[] c : clouds) {
+                    int a = (int) c[4];
+                    canvas.save();
+                    canvas.translate(w * c[0], h * c[1]);
+                    canvas.scale(1f, (h * c[3]) / (w * c[2]));
+                    paint.setShader(new RadialGradient(0, 0, w * c[2],
+                            new int[]{a << 24 | 0xFFFFFF, (a * 3 / 4) << 24 | 0xFFFFFF, (a / 3) << 24 | 0xFFFFFF, 0x00FFFFFF},
+                            new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+                    canvas.drawCircle(0, 0, w * c[2], paint);
+                    canvas.restore();
+                }
+                paint.setShader(null);
+                paint.setColor(0);
             } else if (Config.GLOW_HORIZON.equals(glowStyle)) {
                 // The colour washes down from the top edge and fades out three quarters of the way down,
                 // with a brighter band along the top like light over a horizon.
@@ -2210,7 +3404,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         ambient.animate().alpha(1f).setDuration(180).start();
         ambientAnimator = ValueAnimator.ofObject(new ArgbEvaluator(), ambientColor, color);
-        ambientAnimator.setDuration(360);
+        ambientAnimator.setDuration(Config.GLOW_WIDE.equals(glowStyle) ? 450 : 360);
         ambientAnimator.addUpdateListener(animation -> setAmbient((int) animation.getAnimatedValue()));
         ambientAnimator.start();
     }
@@ -2248,6 +3442,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (glowSnap) {
             setAmbient(color);
             ambient.setAlpha(1f);
+            return;
+        }
+        if (Config.GLOW_WIDE.equals(glowStyle)) {
+            transitionAmbient(color);
             return;
         }
         // The same dip-and-swap as the dock's top shelf.
@@ -2751,7 +3949,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private void updateClockVisibility() {
         boolean valid = System.currentTimeMillis() >= TIME_VALID_AFTER_MS;
-        clockBlock.setVisibility(valid ? View.VISIBLE : View.INVISIBLE);
+        clockBlock.setVisibility(clockPill ? View.GONE : valid ? View.VISIBLE : View.INVISIBLE);
+        // clock_pill: the button shows the time, or what it opens until network time arrives.
+        if (clockPill) ((TextView) findViewById(R.id.btnSettings)).setText(valid
+                ? android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date())
+                : getString(R.string.settings));
         handler.removeCallbacks(clockCheck);
         if (valid) {
             updateGreeting();
@@ -3012,6 +4214,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // With a VPN app configured, a VPN that is down matters too: show a red "VPN off" capsule then.
         boolean vpnDown = !vpn && online && !vpnApp.isEmpty();
         if (vpnPill) updateVpnPill(vpn);
+        clockVpnUp = vpn;
+        if (clockPill) showClockVpn(vpn);
         if ((vpn || vpnDown) && !vpnPill) {
             // Network name, then the green lock-and-VPN (or red "VPN off") capsule drawn in place of the word.
             String badge = getString(vpn ? R.string.vpn : R.string.vpn_off);
@@ -3066,6 +4270,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean iconOnlyButtons;
     /** config.xml top_menu: Inputs, Wi-Fi and Settings folded into one gear. */
     private boolean topMenu;
+    /** clock_pill: the top_menu button shows the time (ACTION_TIME_TICK keeps it current). */
+    private boolean clockPill;
+    /** The dropdown's Wi-Fi row; clock_pill leaves it out when show_network_pill is off. */
+    private boolean networkRow = true;
     /** show_inputs_pill as configured: top_menu clears showInputsPill, so its Inputs row reads this. */
     private boolean showInputsMenuRow = true;
     private boolean launcherSettingsButton;
@@ -3197,6 +4405,85 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         onLibraryRequested();
         libraryFromVpnPill = true;
+    }
+
+    /** A VPN is up (updateWifiLabel), for the clock menu's "Disconnect VPN" row. */
+    private boolean clockVpnUp;
+    private static final String TAILSCALE = "com.tailscale.ipn";
+
+    /**
+     * The clock menu's "Disconnect VPN": Tailscale (its addresses are in 100.64.0.0/10) takes a broadcast; any other
+     * VPN, WireGuard on TV among them, offers no switch to other apps, so its app opens to turn the tunnel off there.
+     */
+    private void disconnectVpn() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        String other = null;
+        boolean tailscale = false;
+        for (Network net : cm != null ? cm.getAllNetworks() : new Network[0]) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+            android.net.LinkProperties lp = cm.getLinkProperties(net);
+            boolean ts = false;
+            if (lp != null) for (android.net.LinkAddress a : lp.getLinkAddresses()) {
+                byte[] b = a.getAddress().getAddress();
+                if (b.length == 4 && (b[0] & 0xFF) == 100 && (b[1] & 0xC0) == 64) ts = true;
+            }
+            if (ts) tailscale = true;
+            else other = "com.wireguard.android";
+        }
+        if (tailscale) {
+            sendBroadcast(new Intent("com.tailscale.ipn.DISCONNECT_VPN").setPackage(TAILSCALE));
+            Toast.makeText(this, R.string.vpn_disconnecting, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent app = other == null ? null : getPackageManager().getLeanbackLaunchIntentForPackage(other);
+        if (app == null && other != null) app = getPackageManager().getLaunchIntentForPackage(other);
+        if (app != null) open(app);
+        else open(systemIntent(Settings.ACTION_VPN_SETTINGS));
+    }
+
+    /** clock_pill: a green lock before the time while a VPN (Tailscale and the like) is up, and headphones while
+     *  Bluetooth headphones play the sound (headphones_manual). */
+    private void showClockVpn(boolean vpn) {
+        TextView pill = findViewById(R.id.btnSettings);
+        java.util.List<android.graphics.drawable.Drawable> icons = new java.util.ArrayList<>();
+        java.util.List<android.content.res.ColorStateList> colors = new java.util.ArrayList<>();
+        // The lock is green, focused or not; the headphones take the time's colour.
+        if (vpn) {
+            icons.add(getDrawable(R.drawable.ic_lock));
+            colors.add(android.content.res.ColorStateList.valueOf(VpnBadge.GREEN));
+        }
+        if (clockHeadphones != null) {
+            icons.add(getDrawable(R.drawable.ic_headphones));
+            colors.add(pill.getTextColors());
+        }
+        if (icons.isEmpty()) {
+            pill.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0);
+            return;
+        }
+        ClockIcons row = new ClockIcons(icons.toArray(new android.graphics.drawable.Drawable[0]),
+                colors.toArray(new android.content.res.ColorStateList[0]), Math.round(16 * density), Math.round(5 * density));
+        row.setBounds(0, 0, row.getIntrinsicWidth(), row.getIntrinsicHeight());
+        pill.setCompoundDrawablesRelative(row, null, null, null);
+        pill.setCompoundDrawablePadding(Math.round(6 * density));
+    }
+
+    /** headphones_manual: Bluetooth headphones playing now (clockHeadphones), null unless the switch is on. */
+    private Headphones headphones;
+    private android.bluetooth.BluetoothDevice clockHeadphones;
+
+    private void watchHeadphones() {
+        if (!getResources().getBoolean(R.bool.headphones_manual)) return;
+        headphones = new Headphones(this, (device, up, initial) -> {
+            clockHeadphones = up ? device : headphones.connected();
+            if (clockHeadphones != null && !up && clockHeadphones.equals(device)) clockHeadphones = null;
+            if (clockPill) showClockVpn(clockVpnUp);
+        });
+    }
+
+    /** The clock menu's "Connect/Disconnect headphones": HomeKeyService works the TV settings; without it they open. */
+    private void switchHeadphones(boolean connect, android.bluetooth.BluetoothDevice device) {
+        if (!HomeKeyService.switchHeadphones(connect, Headphones.name(device))) open(systemIntent(Settings.ACTION_SETTINGS));
     }
 
     /** vpn_pill: the pill outlined in green with a lock while a VPN is up, outlined in red "VPN off" while it is not;
@@ -3717,16 +5004,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
         PopupWindow popup = glassPopup(panel, (int) (220 * density));
+        // clock_pill: a VPN that is up can be dropped first thing.
+        if (clockPill && clockVpnUp) {
+            addInputRow(rows, popup, R.drawable.ic_lock_open, getString(R.string.vpn_disconnect), -1, this::disconnectVpn);
+        }
+        // headphones_manual: the headphones that play go off here, paired ones that do not come on.
         // Inputs opens its own list once this one has closed.
         if (showInputsMenuRow) addInputRow(rows, popup, R.drawable.ic_input, getString(R.string.inputs), -1, () -> root.post(this::showInputs));
-        addInputRow(rows, popup, R.drawable.ic_wifi, getString(R.string.quick_network), -1, this::openNetworkPill);
+        if (networkRow) addInputRow(rows, popup, R.drawable.ic_wifi, getString(R.string.quick_network), -1, this::openNetworkPill);
         CharSequence network = wifiIconOnly ? btnWifi.getContentDescription() : btnWifi.getText();
-        if (!TextUtils.isEmpty(network)) {
+        if (networkRow && !TextUtils.isEmpty(network)) {
             TextView status = rows.getChildAt(rows.getChildCount() - 1).findViewById(R.id.status);
             status.setText(network);
             status.setVisibility(View.VISIBLE);
         }
-        addInputRow(rows, popup, R.drawable.ic_swap_vert, getString(R.string.reorder), -1, this::toggleReorder);
+        if (!clockPill) addInputRow(rows, popup, R.drawable.ic_swap_vert, getString(R.string.reorder), -1, this::toggleReorder);
+        if (!appearance.isEmpty()) addInputRow(rows, popup, R.drawable.ic_contrast,
+                getString(lightLook ? R.string.appearance_dark : R.string.appearance_light), -1, this::toggleAppearance);
         if (launcherSettingsButton) {
             addInputRow(rows, popup, R.drawable.ic_home_settings_pill, getString(R.string.launcher_settings), -1,
                     () -> startActivityForResult(new Intent(this, LauncherSettingsActivity.class), LAUNCHER_SETTINGS_REQUEST));
@@ -3734,6 +5028,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             addInputRow(rows, popup, R.drawable.ic_settings, getString(R.string.settings), -1,
                     () -> open(systemIntent(Settings.ACTION_SETTINGS)));
         }
+        // Headphones last: Inputs, light/dark and Settings are the usual picks.
+        if (clockPill && headphones != null) {
+            android.bluetooth.BluetoothDevice on = clockHeadphones;
+            android.bluetooth.BluetoothDevice paired = on == null ? Headphones.paired(this) : null;
+            if (on != null) addInputRow(rows, popup, R.drawable.ic_headphones, getString(R.string.headphones_disconnect), -1,
+                    () -> switchHeadphones(false, on));
+            else if (paired != null) addInputRow(rows, popup, R.drawable.ic_headphones, getString(R.string.headphones_connect), -1,
+                    () -> switchHeadphones(true, paired));
+        }
+        // clock_pill: Inputs and Settings first, the rarer Reorder last; tile_menu has Move on each tile instead.
+        if (clockPill && !tileMenuEnabled) addInputRow(rows, popup, R.drawable.ic_swap_vert, getString(R.string.reorder), -1, this::toggleReorder);
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max((int) (220 * density), Math.min(panel.getMeasuredWidth(), (int) (360 * density))));
         dropIn(popup, panel, anchor, getResources().getBoolean(R.bool.rtl_menu_bar) ? Gravity.START : Gravity.END);
@@ -3866,11 +5171,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     @Override
     public void onTileLongPress(int position, View card) {
-        if (reordering || openPopup != null) return;
+        if (reordering || kids || openPopup != null) return;
         String key = adapter.keyAt(position);
         String pkg = adapter.packageAt(position);
-        // Empty dock slots and the Default-home tile carry the launcher's own package: no menu for them.
-        if (key == null || pkg == null || pkg.equals(getPackageName())) return;
+        // Empty dock slots and the Default-home tile carry the launcher's own package: no menu for them. The Kids
+        // tile does too, but it can be docked and moved.
+        boolean kidsTile = adapter.isKidsAt(position);
+        if (key == null || pkg == null || (pkg.equals(getPackageName()) && !kidsTile)) return;
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
         PopupWindow popup = glassPopup(panel, (int) (200 * density));
@@ -3892,7 +5199,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             else Toast.makeText(this, R.string.library_save_failed, Toast.LENGTH_LONG).show();
         });
         // Some firmware has no App info page at all; a row that only toasts "can't open" helps nobody.
-        Intent info = SystemSettings.appInfo(this, pkg);
+        Intent info = kidsTile ? null : SystemSettings.appInfo(this, pkg);
         if (info != null) addSettingsMenuRow(rows, popup, R.string.library_app_info, () -> open(info));
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max((int) (200 * density), panel.getMeasuredWidth()));

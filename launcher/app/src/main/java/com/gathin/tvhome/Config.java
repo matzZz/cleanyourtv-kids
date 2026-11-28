@@ -58,6 +58,30 @@ final class Config {
     private static final String THEME_SIGNATURE_KEY = "theme_signature";
 
     final List<String> dockApps;
+    /** Kids mode (Kids, config.xml kids_apps): on while switched on and kids_apps is not empty; then only kidsApps show. */
+    boolean kids;
+    List<String> kidsApps = Collections.emptyList();
+    /** PIN that leaves kids mode on the TV (config.xml kids_pin); empty leaves it without one. */
+    String kidsPin = "";
+    /** Kids mode's volume (config.xml kids_volume, kids_volume_max): set when it starts, and the most it goes up to; -1 leaves it. */
+    int kidsVolume = -1, kidsVolumeMax = -1;
+    /** Kids mode lets a device that switched the TV on over HDMI-CEC through (config.xml kids_hdmi_wake_bypass). */
+    boolean kidsHdmiWakeBypass;
+    /** Kids mode comes on each time the TV goes to standby (config.xml kids_on_standby). */
+    boolean kidsOnStandby;
+    /** Kids mode's screen time (config.xml kids_time_*, KidsTime): off unless kids_time is on; minutes, from/until as minutes of the day. */
+    boolean kidsTime;
+    int kidsTimeWeekday, kidsTimeWeekend, kidsTimeSession, kidsTimeBreak, kidsTimeFrom, kidsTimeUntil, kidsTimeWarn;
+    /** kids_idle_off: minutes on the kids' Home without an app before standby; 0: never. */
+    int kidsIdleOff;
+    /** Home Assistant webhook that gets the screen-time status (kids_time_webhook); empty sends nothing. */
+    String kidsTimeWebhook = "";
+    /** TV inputs (HDMI ports) that may take the screen in kids mode while they have a signal (config.xml kids_inputs). */
+    List<String> kidsInputs = Collections.emptyList();
+    /** Kids mode's header (config.xml kids_greeting): this text where the big clock was, the time small above it. */
+    String kidsGreeting = "";
+    /** Kids mode's YouTube playlist (config.xml kids_playlist): a link or list id; empty for no unicorn tile. */
+    String kidsPlaylist = "";
     /** Grid apps fill the dock slots dock_apps leaves free (config.xml, fill_dock); on by default, false leaves the slots empty. */
     final boolean fillDock;
     final List<String> hiddenApps;
@@ -118,6 +142,8 @@ final class Config {
     final boolean dockRow;
     /** Inputs, Wi-Fi and Settings folded into one gear button with a dropdown, like Google TV (config.xml top_menu). */
     final boolean topMenu;
+    /** The time as that one button, top right, instead of the gear and the big clock (config.xml clock_pill). */
+    final boolean clockPill;
     /** Direct launcher-settings header action; off by default (launcher_settings_button). */
     final boolean launcherSettingsButton;
     /** Names under every tile, dimmed until focused (config.xml always_show_names); the dock band grows for them. */
@@ -257,7 +283,7 @@ final class Config {
     /** The focus highlight's look (config.xml, glass_style): {@link #GLASS_DEFAULT}, {@link #GLASS_RIM} or {@link #GLASS_HALO}. */
     final String glassStyle;
 
-    static final String GLOW_RADIAL = "radial", GLOW_HORIZON = "horizon";
+    static final String GLOW_RADIAL = "radial", GLOW_HORIZON = "horizon", GLOW_WIDE = "wide";
     static final String GLASS_DEFAULT = "glass", GLASS_RIM = "rim", GLASS_HALO = "halo";
     /** Show each rotating wallpaper's name from wallpapers/captions.txt (config.xml / theme wallpaper_captions). */
     final boolean wallpaperCaptions;
@@ -289,7 +315,7 @@ final class Config {
                    Map<String, String> appBanners, String sourcePanelService, String sourcePanelAction,
                    String sourcePanelExtra, boolean coocaaSources, String inputAction, List<String> inputSources,
                    String inputUriScheme, int columns, int rowsBelowDock, boolean animations, boolean advancedEffects,
-                   boolean shamsiDate, String greetingName, boolean moduleCards, boolean reducedMotion, boolean bootToLiveTv, boolean openOnStartChoice, boolean dockTitle, boolean dockRow, boolean topMenu, boolean launcherSettingsButton, boolean reorderButton, boolean showNetworkPill, boolean showInputsPill, boolean iconOnlyButtons, boolean iconOnlyInputs, boolean libraryButton, boolean showLibraryPill, int wifiLabelWidth, boolean alwaysShowNames, boolean wallpaperTrueColor, boolean focusOvershoot, String vpnApp,
+                   boolean shamsiDate, String greetingName, boolean moduleCards, boolean reducedMotion, boolean bootToLiveTv, boolean openOnStartChoice, boolean dockTitle, boolean dockRow, boolean topMenu, boolean clockPill, boolean launcherSettingsButton, boolean reorderButton, boolean showNetworkPill, boolean showInputsPill, boolean iconOnlyButtons, boolean iconOnlyInputs, boolean libraryButton, boolean showLibraryPill, int wifiLabelWidth, boolean alwaysShowNames, boolean wallpaperTrueColor, boolean focusOvershoot, String vpnApp,
                    boolean showHomeSettingsShortcut, boolean showStats, String gameDay, boolean appLibrary, boolean appLibrarySelection, boolean libraryOkOpens, boolean uniformTiles, int backgroundColor, int skyIntensity,
                    int[] settingsKeycodes, boolean settingsKeyPanel, boolean restoreKeyServices, boolean wallpaperEnabled, File wallpaper, List<File> wallpapers,
                    int wallpaperRotationMinutes, int wallpaperDim, int dockOpacity, String wallpaperOrder, boolean overlayApplied,
@@ -342,6 +368,7 @@ final class Config {
         this.dockTitle = dockTitle;
         this.dockRow = dockRow;
         this.topMenu = topMenu;
+        this.clockPill = clockPill;
         this.launcherSettingsButton = launcherSettingsButton;
         this.reorderButton = reorderButton;
         this.showNetworkPill = showNetworkPill;
@@ -423,6 +450,7 @@ final class Config {
 
     /** A known glow_style, or radial (the default) for anything else. */
     static String glowStyle(String value) {
+        if (value != null && GLOW_WIDE.equalsIgnoreCase(value.trim())) return GLOW_WIDE;
         return value != null && GLOW_HORIZON.equalsIgnoreCase(value.trim()) ? GLOW_HORIZON : GLOW_RADIAL;
     }
 
@@ -476,6 +504,7 @@ final class Config {
         boolean dockTitle = res.getBoolean(R.bool.dock_title);
         boolean dockRow = res.getBoolean(R.bool.dock_row);
         boolean topMenu = res.getBoolean(R.bool.top_menu);
+        boolean clockPill = res.getBoolean(R.bool.clock_pill);
         boolean launcherSettingsButton = res.getBoolean(R.bool.launcher_settings_button);
         boolean reorderButton = res.getBoolean(R.bool.reorder_button);
         boolean showNetworkPill = res.getBoolean(R.bool.show_network_pill);
@@ -537,6 +566,13 @@ final class Config {
         int cinematicScrim = res.getInteger(R.integer.cinematic_scrim);
         Map<String, Set<String>> wallpaperMoods = moods(res.getString(R.string.wallpaper_moods));
         String glowStyle = res.getString(R.string.glow_style);
+        List<String> kidsApps = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.kids_apps)));
+        String kidsPin = res.getString(R.string.kids_pin).trim();
+        String kidsGreeting = res.getString(R.string.kids_greeting).trim();
+        String kidsPlaylist = res.getString(R.string.kids_playlist).trim();
+        List<String> kidsInputs = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.kids_inputs)));
+        int kidsVolume = res.getInteger(R.integer.kids_volume);
+        int kidsVolumeMax = res.getInteger(R.integer.kids_volume_max);
         boolean wifiStatusWarnings = res.getBoolean(R.bool.wifi_status_warnings);
         boolean dateBelowClock = res.getBoolean(R.bool.date_below_clock);
         boolean vpnPill = res.getBoolean(R.bool.vpn_pill);
@@ -593,6 +629,7 @@ final class Config {
             dockTitle = bool(json, "dock_title", dockTitle);
             dockRow = bool(json, "dock_row", dockRow);
             topMenu = bool(json, "top_menu", topMenu);
+            clockPill = bool(json, "clock_pill", clockPill);
             launcherSettingsButton = bool(json, "launcher_settings_button", launcherSettingsButton);
             reorderButton = bool(json, "reorder_button", reorderButton);
             showNetworkPill = bool(json, "show_network_pill", showNetworkPill);
@@ -668,6 +705,44 @@ final class Config {
             dockBandAll = bool(json, "dock_band_all", dockBandAll);
             glowStyle = string(json, "glow_style", glowStyle);
             glassStyle = string(json, "glass_style", glassStyle);
+            kidsApps = stringList(json, "kids_apps", kidsApps);
+            kidsPin = string(json, "kids_pin", kidsPin);
+            kidsGreeting = string(json, "kids_greeting", kidsGreeting);
+            kidsPlaylist = string(json, "kids_playlist", kidsPlaylist);
+            kidsInputs = stringList(json, "kids_inputs", kidsInputs);
+            kidsVolume = integer(json, "kids_volume", kidsVolume, -1, 100);
+            kidsVolumeMax = integer(json, "kids_volume_max", kidsVolumeMax, -1, 100);
+        }
+        boolean kids = !kidsApps.isEmpty() && Kids.on(ctx);
+        if (kids) {
+            // Only the kids' apps, and nothing on Home that leads anywhere else. hidden_apps may list the kids' apps to
+            // keep them off the normal Home; here they show.
+            dock = kidsApps;
+            // The unicorn tile (kids_playlist) is the launcher's own: in the dock row after the kids' apps.
+            if (!kidsPlaylist.isEmpty()) {
+                dock = new ArrayList<>(kidsApps);
+                dock.add(ctx.getPackageName());
+            }
+            hidden = new ArrayList<>(hidden);
+            hidden.removeAll(kidsApps);
+            libraryApps = Collections.emptyList();
+            library = false;
+            libraryButton = false;
+            moduleCards = false;
+            homeSettings = false;
+            reorderButton = false;
+            showNetworkPill = false;
+            showInputsPill = false;
+            topMenu = false;
+            clockPill = false;
+            launcherSettingsButton = false;
+            tileMenu = false;
+            showStats = false;
+            bootToLiveTv = false;
+            handleViewInputs = false;
+            topBarApps = Collections.emptyList();
+            showLibraryPill = false;
+            vpnPill = false;
         }
         // A top-bar app is moved there, not copied: it leaves the grid.
         for (String pkg : topBarApps) if (!hidden.contains(pkg)) hidden.add(pkg);
@@ -680,6 +755,14 @@ final class Config {
         if (chosenColumns >= 4 && chosenColumns <= 7) columns = chosenColumns;
         int chosenRows = choices.getInt(ROWS_BELOW_DOCK_KEY, rowsBelow);
         if (chosenRows >= 0 && chosenRows <= 3) rowsBelow = chosenRows;
+        if (kids) {
+            // Kids mode: one big tile per kids' app in a single row, no app name above it.
+            columns = Math.max(2, Math.min(4, kidsApps.size() + (kidsPlaylist.isEmpty() ? 0 : 1)));
+            rowsBelow = 0;
+            dockTitle = false;
+            cinematic = false;
+            alwaysShowNames = false;
+        }
         animations = choices.getBoolean("animations", animations);
         advancedEffects = choices.getBoolean("advanced_effects", advancedEffects);
         File wallpaper = dir != null ? new File(dir, WALLPAPER_NAME) : null;
@@ -712,15 +795,21 @@ final class Config {
             wallpaper = chosen.isEmpty() ? null : chosen.get(0);
             wallpaperEnabled = !chosen.isEmpty();
         }
+        // Kids mode has its own scene (KidsBackdrop): the grown-ups' wallpaper would cover it.
+        if (kids) {
+            wallpapers.clear();
+            wallpaper = null;
+            wallpaperEnabled = false;
+        }
         // A festive skin comes only from a theme; config.xml has no festival. seasonal_skin names one the same way
         // but launchers before it ignore the key, so a theme can carry it without older ones showing the diya skin.
         Festival festival = json == null ? Festival.NONE : Festival.parse(festivalName(json),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
 
-        return new Config(dock, fillDock, hidden, libraryApps, libraryExcludedApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), packageMap(appLabels),
+        Config config = new Config(dock, fillDock, hidden, libraryApps, libraryExcludedApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), packageMap(appLabels),
                 packageMap(appBanners), panelService, panelAction, panelExtra, coocaaSources, inputAction, inputSources, inputUriScheme, Math.max(1, columns),
                 Math.max(0, rowsBelow), animations, advancedEffects, shamsi, greetingName, moduleCards, reducedMotion, bootToLiveTv,
-                openOnStartChoice, dockTitle, dockRow, topMenu, launcherSettingsButton, reorderButton, showNetworkPill, showInputsPill,
+                openOnStartChoice, dockTitle, dockRow, topMenu, clockPill, launcherSettingsButton, reorderButton, showNetworkPill, showInputsPill,
                 iconOnlyButtons, iconOnlyInputs, libraryButton, showLibraryPill, wifiLabelWidth, alwaysShowNames, wallpaperTrueColor, focusOvershoot,
                 vpn, homeSettings, showStats, gameDay, library, librarySelection, libraryOkOpens, uniformTiles, background,
                 Math.max(0, Math.min(100, skyIntensity)), settingsKeycodes, settingsKeyPanel, restoreKeyServices, wallpaperEnabled, wallpaper,
@@ -733,6 +822,28 @@ final class Config {
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap,
                 settingsKeyClearTask);
+        config.kids = kids;
+        config.kidsApps = Collections.unmodifiableList(kidsApps);
+        String storedPin = Kids.storedPin(ctx);
+        config.kidsPin = storedPin != null && !kidsPin.isEmpty() ? storedPin : kidsPin;
+        config.kidsGreeting = kidsGreeting;
+        config.kidsPlaylist = kidsPlaylist;
+        config.kidsInputs = Collections.unmodifiableList(kidsInputs);
+        config.kidsVolume = kidsVolume;
+        config.kidsTime = res.getBoolean(R.bool.kids_time);
+        config.kidsHdmiWakeBypass = res.getBoolean(R.bool.kids_hdmi_wake_bypass);
+        config.kidsOnStandby = res.getBoolean(R.bool.kids_on_standby);
+        config.kidsTimeWeekday = res.getInteger(R.integer.kids_time_weekday);
+        config.kidsTimeWeekend = res.getInteger(R.integer.kids_time_weekend);
+        config.kidsTimeSession = res.getInteger(R.integer.kids_time_session);
+        config.kidsTimeBreak = res.getInteger(R.integer.kids_time_break);
+        config.kidsTimeFrom = KidsTime.clock(res.getString(R.string.kids_time_from), 0);
+        config.kidsTimeUntil = KidsTime.clock(res.getString(R.string.kids_time_until), 24 * 60);
+        config.kidsTimeWarn = res.getInteger(R.integer.kids_time_warn);
+        config.kidsIdleOff = res.getInteger(R.integer.kids_idle_off);
+        config.kidsTimeWebhook = res.getString(R.string.kids_time_webhook).trim();
+        config.kidsVolumeMax = kidsVolumeMax;
+        return config;
     }
 
     /**

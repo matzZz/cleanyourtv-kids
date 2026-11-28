@@ -22,6 +22,7 @@ import android.util.DisplayMetrics;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.util.TypedValue;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
@@ -66,7 +67,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     static final class Entry {
-        static final int APP = 0, HOME_SETTINGS = 1, CARD = 2, EMPTY = 3;
+        static final int APP = 0, HOME_SETTINGS = 1, CARD = 2, EMPTY = 3, KIDS = 4, PLAYLIST = 5;
 
         final int kind;
         final String label;
@@ -200,6 +201,11 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Set<String> hidden;
     /** Apps pre-seeded into the App library's "added" set (config.xml library_apps); empty by default. */
     private final Set<String> libraryPreload;
+    /** Kids mode (Kids): only these packages get tiles, and holding OK does nothing. */
+    private final boolean kids;
+    private final Set<String> kidsApps;
+    /** Kids mode's YouTube playlist (kids_playlist): a unicorn tile among the kids' apps; empty for none. */
+    private final String kidsPlaylist;
     private final boolean animations;
     private final boolean advancedEffects;
     private final boolean showLibrary;
@@ -222,6 +228,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Set<String> iconTiles;
     private final List<Entry> items = new ArrayList<>();
 
+    /** config glow_colors: a fixed glow colour per package, instead of the one sampled from the banner. */
+    private final java.util.Map<String, Integer> glowColors = new java.util.HashMap<>();
+
     AppAdapter(Context ctx, TileListener listener, int dockSize, Config cfg) {
         this.ctx = ctx;
         this.listener = listener;
@@ -230,6 +239,18 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.fillDock = cfg.fillDock;
         this.hidden = new HashSet<>(cfg.hiddenApps);
         this.libraryPreload = new HashSet<>(cfg.libraryApps);
+        this.kids = cfg.kids;
+        this.kidsApps = new HashSet<>(cfg.kidsApps);
+        this.kidsPlaylist = cfg.kidsPlaylist;
+        for (String entry : ctx.getResources().getStringArray(R.array.glow_colors)) {
+            int bar = entry.indexOf('|');
+            if (bar <= 0) continue;
+            try {
+                glowColors.put(entry.substring(0, bar).trim(), Color.parseColor(entry.substring(bar + 1).trim()));
+            } catch (IllegalArgumentException badColour) {
+                // not a colour: that app keeps the colour sampled from its banner
+            }
+        }
         this.animations = cfg.animations;
         this.advancedEffects = cfg.animations && cfg.advancedEffects;
         this.showHomeSettings = cfg.showHomeSettingsShortcut;
@@ -286,6 +307,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         for (ResolveInfo ri : found) {
             if (ri.activityInfo == null) continue;
             String pkg = ri.activityInfo.packageName;
+            if (kids && !kidsApps.contains(pkg)) continue;
             if (pkg.equals(ctx.getPackageName()) || !ri.activityInfo.exported
                     || !LibraryApps.visible(tvPackages.contains(pkg), hidden.contains(pkg), added.contains(pkg), removed.contains(pkg))) continue;
             ComponentName component = new ComponentName(pkg, ri.activityInfo.name);
@@ -310,6 +332,18 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             } else {
                 fresh.add(new Entry(label, component, banner, icon));
             }
+        }
+        // kids_playlist: the unicorn tile opens it in the launcher's own player, after the kids' apps.
+        if (kids && !kidsPlaylist.isEmpty()) {
+            Drawable unicorn = ctx.getDrawable(R.drawable.banner_kids_playlist_auto);
+            if (unicorn != null) unicorn.setLevel(night ? 1 : 0);
+            fresh.add(new Entry(Entry.PLAYLIST, ctx.getString(R.string.kids_playlist_tile),
+                    new ComponentName(ctx, KidsPlayerActivity.class), unicorn, null, null, 0));
+        }
+        // Kids mode is set up (kids_apps): a tile on the normal Home switches it on. Sorted and moved like an app.
+        if (!kids && !kidsApps.isEmpty()) {
+            fresh.add(new Entry(Entry.KIDS, ctx.getString(R.string.kids_tile),
+                    new ComponentName(ctx, "kids-mode-tile"), null, ctx.getDrawable(R.drawable.ic_kids), null, KIDS_GLOW));
         }
         Collections.sort(fresh, (a, b) -> {
             // The owner's own order first; tiles it does not know (new installs) follow by the rule below.
@@ -390,6 +424,63 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     /** Lets go of every tile and its artwork (Home is in the background and memory is short). */
+    /** The unicorn tile by night (from 17:00, with KidsBackdrop) or by day. */
+    private boolean night = KidsBackdrop.isNight(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
+
+    /** appearance's dark look: the App library pill drawn like the clock pill. */
+    private boolean darkPills;
+
+    void setDarkPills(boolean on) {
+        if (on == darkPills) return;
+        darkPills = on;
+        for (int i = 0; i < items.size() + 1; i++) if (isLibraryAt(i)) notifyItemChanged(i);
+    }
+
+    /**
+     * Dark look: see-through dark glass (35 %) with a black rim and grey ink; focused, a light grey ring and white ink.
+     * Otherwise the TopButton style's own pill.
+     */
+    private void styleLibraryPill(TextView pill) {
+        if (!darkPills) {
+            pill.setBackgroundResource(R.drawable.pill_bg);
+            // pill_text is a colour selector kept under drawable/ (the pills' own drawables use it too).
+            @android.annotation.SuppressLint("ResourceType")
+            android.content.res.ColorStateList ink = ctx.getColorStateList(R.drawable.pill_text);
+            pill.setTextColor(ink);
+            pill.setCompoundDrawableTintList(ink);
+            return;
+        }
+        float d = ctx.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable rest = new android.graphics.drawable.GradientDrawable();
+        rest.setColor(0x590E1017);
+        rest.setStroke(Math.max(1, Math.round(d)), 0xFF000000);
+        rest.setCornerRadius(999 * d);
+        android.graphics.drawable.GradientDrawable focused = new android.graphics.drawable.GradientDrawable();
+        focused.setColor(0x590E1017);
+        focused.setStroke(Math.max(2, Math.round(1.5f * d)), 0xFFC4C8D0);
+        focused.setCornerRadius(999 * d);
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{}, rest);
+        pill.setBackground(states);
+        android.content.res.ColorStateList ink = new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_focused}, {}}, new int[]{0xFFFFFFFF, 0xFFA8ADB7});
+        pill.setTextColor(ink);
+        pill.setCompoundDrawableTintList(ink);
+    }
+
+    void setNight(boolean on) {
+        if (on == night) return;
+        night = on;
+        for (int i = 0; i < items.size(); i++) {
+            Entry e = items.get(i);
+            if (e.kind == Entry.PLAYLIST && e.banner != null) {
+                e.banner.setLevel(on ? 1 : 0);
+                notifyItemChanged(i);
+            }
+        }
+    }
+
     void clear() {
         items.clear();
         notifyDataSetChanged();
@@ -458,7 +549,11 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @Override
     @SuppressWarnings("deprecation")
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-        if (isLibraryAt(position)) return;
+        if (isLibraryAt(position)) {
+            TextView pill = holder.itemView.findViewById(R.id.btnLibrary);
+            if (pill != null) styleLibraryPill(pill);
+            return;
+        }
         Holder h = (Holder) holder;
         Entry e = items.get(position);
         if (e.kind == Entry.EMPTY) {
@@ -490,8 +585,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.banner.setScaleY(focused && advancedEffects ? 1.035f : 1f);
         // A fully opaque banner covers the whole card (centerCrop), so the card's own fill under it is drawn for
         // nothing on every frame; keep it under banners with transparent parts and under icon tiles.
-        h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null : h.cardBackground);
-        if (uniformTiles && e.banner == null) {
+        h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null
+                : e.kind == Entry.KIDS ? kidsBackground(h.cardBackground) : h.cardBackground);
+        if (uniformTiles && e.banner == null && e.kind != Entry.KIDS) {
             if (e.backdrop == null) e.backdrop = backdrop(e.icon, ambientColorAt(position));
             h.card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop));
         }
@@ -506,11 +602,30 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.banner.setVisibility(View.GONE);
             h.icon.setImageDrawable(e.icon);
             h.icon.setVisibility(View.VISIBLE);
-            h.label.setText(e.label);
-            h.label.setVisibility(uniformTiles ? View.GONE : View.VISIBLE);
+            boolean kidsTile = e.kind == Entry.KIDS;
+            h.label.setText(kidsTile ? kidsLetters(e.label) : e.label);
+            h.label.setVisibility(uniformTiles && !kidsTile ? View.GONE : View.VISIBLE);
+            // The Kids tile's name is its only content, so it is large; other icon tiles keep item_app.xml's size.
+            h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, kidsTile ? 22f : 13f);
+            h.label.getPaint().setFakeBoldText(false);
+            // The Kids tile's coloured letters: Nunito ExtraBold, round and friendly.
+            if (h.labelFace == null) h.labelFace = h.label.getTypeface();
+            h.label.setTypeface(kidsTile ? ctx.getResources().getFont(R.font.nunito_extrabold)
+                    : h.labelFace);
+            // Its three heads (ic_kids) are wider than an app icon's 48dp square.
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            ViewGroup.LayoutParams lp = h.icon.getLayoutParams();
+            int iconW = Math.round((kidsTile ? 104 : 48) * dp), iconH = Math.round((kidsTile ? 42 : 48) * dp);
+            if (lp.width != iconW || lp.height != iconH) {
+                lp.width = iconW;
+                lp.height = iconH;
+                h.icon.setLayoutParams(lp);
+            }
         }
         h.card.setOnClickListener(v -> launch(e));
         h.card.setOnLongClickListener(v -> {
+            if (kids) return true;   // App info would lead into Settings
+            if (e.kind == Entry.KIDS && !tileMenu) return true;   // the launcher's own tile has no App info of its own
             if (tileMenu) {
                 int pos = h.getBindingAdapterPosition();
                 if (pos != RecyclerView.NO_POSITION) listener.onTileLongPress(pos, v);
@@ -526,9 +641,82 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         });
     }
 
+    /** The Kids tile's green, also its glow: sampling would find only the faces of its icon. */
+    private static final int KIDS_GREEN = 0xFF7CB342;
+    /** The kids tile's glow: the green of RTL+'s L (the tile's own lime reads yellow-orange as a large glow). */
+    private static final int KIDS_GLOW = 0xFF00E63A;
+
+    /** The Kids tile: the card's shape and corners, in a green gradient. */
+    /**
+     * The Kids tile's name, each letter in one of the children's colours (yellow, coral, sky blue, white) and a little
+     * tilted and lifted in turn, so the word dances.
+     */
+    private static CharSequence kidsLetters(String label) {
+        int[] colours = {0xFFFFD54F, 0xFFFF8A80, 0xFF80D8FF, 0xFFFFFFFF};
+        android.text.SpannableString s = new android.text.SpannableString(label);
+        for (int i = 0, n = 0; i < label.length(); i++) {
+            if (Character.isWhitespace(label.charAt(i))) continue;
+            boolean up = n % 2 == 1;
+            s.setSpan(new BounceSpan(colours[n++ % colours.length], up ? -6f : 5f, up ? -0.06f : 0.06f), i, i + 1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return s;
+    }
+
+    /** One letter drawn in its colour, turned by degrees about its centre and moved down by lift times the text size. */
+    private static final class BounceSpan extends android.text.style.ReplacementSpan {
+        private final int colour;
+        private final float degrees, lift;
+
+        BounceSpan(int colour, float degrees, float lift) {
+            this.colour = colour;
+            this.degrees = degrees;
+            this.lift = lift;
+        }
+
+        @Override
+        public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end,
+                android.graphics.Paint.FontMetricsInt fm) {
+            if (fm != null) paint.getFontMetricsInt(fm);
+            return Math.round(paint.measureText(text, start, end));
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas, CharSequence text, int start, int end, float x, int top,
+                int y, int bottom, android.graphics.Paint paint) {
+            float w = paint.measureText(text, start, end);
+            float dy = lift * paint.getTextSize();
+            int old = paint.getColor();
+            paint.setColor(colour);
+            canvas.save();
+            canvas.rotate(degrees, x + w / 2f, y + dy - paint.getTextSize() * 0.35f);
+            canvas.drawText(text, start, end, x, y + dy, paint);
+            canvas.restore();
+            paint.setColor(old);
+        }
+    }
+
+    private static Drawable kidsBackground(Drawable card) {
+        if (!(card instanceof GradientDrawable) || card.getConstantState() == null) return card;
+        GradientDrawable green = (GradientDrawable) card.getConstantState().newDrawable().mutate();
+        green.setOrientation(GradientDrawable.Orientation.TL_BR);
+        green.setColors(new int[]{KIDS_GREEN, 0xFF2E7D32});
+        return green;
+    }
+
     /** Opens the tile's activity by explicit component, with no extras: a card can name nothing else. */
     @SuppressWarnings("deprecation")
     private void launch(Entry e) {
+        if (e.kind == Entry.KIDS) {
+            ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Kids.SCHEME + "://kids"))
+                    .setClass(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        if (e.kind == Entry.PLAYLIST) {
+            ctx.startActivity(new Intent(ctx, KidsPlayerActivity.class).putExtra(KidsPlayerActivity.EXTRA_PLAYLIST, kidsPlaylist)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
         if (e.kind == Entry.HOME_SETTINGS) {
             ctx.startActivity(new Intent(ctx, HomeSettingsActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -615,6 +803,11 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return n > 0 && items.get(n - 1).kind == Entry.HOME_SETTINGS ? n - 1 : n;
     }
 
+    /** The Kids tile (kids_apps) at this position: the launcher's own, but moved and docked like an app. */
+    boolean isKidsAt(int position) {
+        return position >= 0 && position < items.size() && items.get(position).kind == Entry.KIDS;
+    }
+
     /** Keys of the movable tiles in their current order, for Order (empty dock slots are not tiles). */
     List<String> movableKeys() {
         List<String> keys = new ArrayList<>();
@@ -647,6 +840,15 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (key == null) return -1;
         for (int i = 0; i < items.size(); i++) {
             if (items.get(i).component.flattenToShortString().equals(key)) return i;
+        }
+        return -1;
+    }
+
+    /** Position of the first tile of this package, or -1. */
+    int positionOfPackage(String pkg) {
+        if (pkg == null) return -1;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).component.getPackageName().equals(pkg)) return i;
         }
         return -1;
     }
@@ -684,6 +886,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     int ambientColorAt(int position) {
         if (position < 0 || position >= items.size()) return 0xFF444444;
         Entry e = items.get(position);
+        if (e.ambient == 0 && glowColors.containsKey(e.pkg)) e.ambient = glowColors.get(e.pkg);
         if (e.ambient == 0) {
             e.ambient = uniformTiles && e.banner == null ? dominantColor(e.icon) : vividColor(e.banner != null ? e.banner : e.icon);
         }
@@ -865,9 +1068,13 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         bmp.getPixels(px, 0, n, 0, 0, n, n);
         bmp.recycle();
         float[] hsv = new float[3];
-        int best = 0xFF444444;
         float bestScore = -1f;
         long r = 0, g = 0, b = 0;
+        // The hue with the most colourful area wins, not the single most saturated pixel: on a pale green banner
+        // with small orange faces the glow is green. Twelve 30-degree bins, each pixel weighted by its score.
+        int bins = 12;
+        float[] weight = new float[bins];
+        float[] sumR = new float[bins], sumG = new float[bins], sumB = new float[bins];
         for (int p : px) {
             int pr = (p >> 16) & 0xFF, pg = (p >> 8) & 0xFF, pb = p & 0xFF;
             r += pr;
@@ -878,10 +1085,14 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             float sat = max == 0 ? 0f : (max - min) / (float) max;
             float val = max / 255f;
             float score = sat * Math.min(1f, val * 1.4f);   // saturated and not too dark
-            if (score > bestScore) {
-                bestScore = score;
-                best = p;
-            }
+            if (score > bestScore) bestScore = score;
+            if (score < 0.15f || ((p >>> 24) & 0xFF) < 128) continue;
+            Color.colorToHSV(p, hsv);
+            int bin = Math.min(bins - 1, (int) (hsv[0] / (360f / bins)));
+            weight[bin] += score;
+            sumR[bin] += pr * score;
+            sumG[bin] += pg * score;
+            sumB[bin] += pb * score;
         }
         if (bestScore < 0.25f) {   // nearly monochrome banner (e.g. white): use its average, lifted
             int avg = Color.rgb((int) (r / (n * n)), (int) (g / (n * n)), (int) (b / (n * n)));
@@ -889,7 +1100,24 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             hsv[2] = Math.max(hsv[2], 0.55f);
             return Color.HSVToColor(hsv);
         }
-        Color.colorToHSV(best, hsv);
+        // Half of each neighbour counts too, so a hue that straddles a bin edge is not split in two.
+        int top = 0;
+        float topWeight = -1f;
+        for (int i = 0; i < bins; i++) {
+            if (weight[i] == 0f) continue;
+            float w = weight[i] + 0.5f * (weight[(i + bins - 1) % bins] + weight[(i + 1) % bins]);
+            if (w > topWeight) {
+                topWeight = w;
+                top = i;
+            }
+        }
+        float w = weight[top];
+        if (w == 0f) return 0xFF444444;
+        // No hue holds a clear majority of the colour (RTL+'s three letters): a neutral grey, lifted like the average.
+        float total = 0f;
+        for (float x : weight) total += x;
+        if (topWeight < 0.5f * total) return Color.HSVToColor(new float[]{0f, 0f, 0.55f});
+        Color.colorToHSV(Color.rgb(Math.round(sumR[top] / w), Math.round(sumG[top] / w), Math.round(sumB[top] / w)), hsv);
         hsv[1] = Math.min(1f, hsv[1] * 1.1f);
         hsv[2] = Math.max(0.5f, hsv[2]);
         return Color.HSVToColor(hsv);
@@ -907,6 +1135,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         final ImageView banner;
         final ImageView icon;
         final TextView label;
+        android.graphics.Typeface labelFace;
         final TextView name;
         final boolean animations;
         final boolean advancedEffects;

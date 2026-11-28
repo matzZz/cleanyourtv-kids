@@ -61,6 +61,20 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         edge.setColor(lightGlass ? 0x38FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
     }
 
+    /** Kids mode by day (KidsBackdrop): a lighter blue-grey band at 75% over the meadow or the water; dark at night. */
+    void setKidsDay(boolean day) {
+        band.setColor(day ? 0xBF3D4A5E : 0xBF141416);
+    }
+
+    /**
+     * appearance: on the light gradient a milky white band with a white rim; on the dark one, as on an Apple TV, a
+     * band a shade lighter than the slate behind it with a fine light rim.
+     */
+    void setLight(boolean light) {
+        band.setColor(light ? 0x8CFFFFFF : 0x8C0E1017);
+        edge.setColor(light ? 0xE6FFFFFF : 0xFF000000);
+    }
+
     /** Concentric corners: the band's radius is the tiles' radius plus the band's padding around them. */
     static float radiusPx(float tileRadiusPx, float paddingPx) {
         return tileRadiusPx + paddingPx;
@@ -98,7 +112,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             View card = vh instanceof AppAdapter.Holder ? ((AppAdapter.Holder) vh).card : child.findViewById(R.id.card);
             if (card == null) continue;
             float l = child.getLeft() + card.getLeft();
-            float t = child.getTop() + card.getTop() + child.getTranslationY();
+            // A tile carried off in kids mode (KidsSurprise) leaves the band where it is.
+            float t = child.getTop() + card.getTop() + (KidsSurprise.isCarried(child) ? 0 : child.getTranslationY());
             float r = l + card.getWidth();
             float b = t + card.getHeight();
             cardWidth = card.getWidth();
